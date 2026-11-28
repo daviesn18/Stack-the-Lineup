@@ -1,13 +1,17 @@
 // Home: how ready the next game is, plus the season so far (innings played
 // by zone, the schedule and position coverage), from archived games.
 
-import { useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
 import { shortName } from '@/core/lineupOps';
 import { POSITION_NAMES, type FieldPosition } from '@/core/model';
 import { scheduledTitle, upcomingGames } from '@/core/schedule';
+import { canEdit } from '@/data/sharing';
 import { useTeam } from '@/data/teamStore';
 
+import { CalendarSyncDialog } from './CalendarSyncDialog';
+
+import { GameModal } from './GameScreen';
 import { seasonTotals } from './HistoryScreen';
 import { Icon } from './Icon';
 import { LockedPanel, useGate } from './pro';
@@ -24,6 +28,7 @@ export function HomeScreen() {
   const st = gameStatus(w);
   const totals = useMemo(() => seasonTotals(w.players, w.gameLogs), [w.players, w.gameLogs]);
   const season = useGate('game_history');
+  const [detailsOpen, setDetailsOpen] = useState(false);
   const days = Math.round((startOfDay(w.lineup.gameDate) - startOfDay(new Date())) / 86_400_000);
   const when = days === 0 ? 'Today' : days === 1 ? 'Tomorrow' : days > 1 ? `In ${days} days` : `${-days} day${days === -1 ? '' : 's'} ago`;
 
@@ -49,8 +54,16 @@ export function HomeScreen() {
             <div style={{ display: 'flex', gap: 16 }}>
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div style={{ fontSize: 12, fontWeight: 600, letterSpacing: '0.04em', textTransform: 'uppercase', color: C.blue }}>Next game · {when}</div>
-                <div className="ellipsis" style={{ fontSize: 28, fontWeight: 700, letterSpacing: '-0.015em', marginTop: 4 }}>{gameTitle(w.lineup)}</div>
-                <div style={{ fontSize: 14, color: SUB, marginTop: 2 }}>{gameWhen(w.lineup.gameDate)}</div>
+                <button className="h-link" onClick={() => setDetailsOpen(true)} title="Edit opponent, date and time"
+                  style={{ display: 'block', maxWidth: '100%', textAlign: 'left', marginTop: 4 }}>
+                  <span className="ellipsis" style={{ display: 'block', fontSize: 28, fontWeight: 700, letterSpacing: '-0.015em' }}>{gameTitle(w.lineup)}</span>
+                  <span style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 14, color: SUB, marginTop: 2 }}>
+                    {gameWhen(w.lineup.gameDate)}
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, color: C.blue, fontWeight: 500 }}>
+                      <Icon name="pencil" size={12} color={C.blue} />{w.lineup.opponent ? 'Edit' : 'Add opponent'}
+                    </span>
+                  </span>
+                </button>
               </div>
               <div style={{ textAlign: 'right' }}>
                 <div className="num" style={{ fontSize: 28, fontWeight: 700 }}>{st.readiness}%</div>
@@ -72,6 +85,7 @@ export function HomeScreen() {
                 <span style={{ fontSize: 14, fontWeight: 500, color: C.blue }}>{c.cta}</span>
               </button>
             ))}
+            {detailsOpen && <GameModal onClose={() => setDetailsOpen(false)} />}
           </section>
 
           <section style={card} aria-label="Innings this season">
@@ -96,9 +110,31 @@ export function HomeScreen() {
 /** Upcoming games from the imported schedule (SchedulePickerView), the open lineup, and games already played. */
 function ScheduleCard({ pill }: { pill: [PillKind, string] }) {
   const w = useWorkbench();
-  const { data, openScheduledGame } = useTeam();
+  const { data, openScheduledGame, syncCalendar } = useTeam();
   const [opening, setOpening] = useState<string | null>(null);
   const [showAll, setShowAll] = useState(false);
+  const [syncOpen, setSyncOpen] = useState(false);
+  const [syncing, setSyncing] = useState(false);
+  const editable = !!data && canEdit(data.access);
+  const linked = !!data?.calendar.url;
+
+  // GameChanger refreshes its feed every few hours, so a schedule older than
+  // that is pulled again, quietly, once per visit to the team.
+  const autoSynced = useRef<string | null>(null);
+  const teamId = data?.team.id;
+  const syncedAt = data?.calendar.syncedAt?.getTime() ?? 0;
+  useEffect(() => {
+    if (!teamId || !linked || !editable || autoSynced.current === teamId) return;
+    autoSynced.current = teamId;
+    if (Date.now() - syncedAt < STALE_MS) return;
+    const run = async () => {
+      setSyncing(true);
+      await syncCalendar();
+      setSyncing(false);
+    };
+    run();
+  }, [teamId, linked, editable, syncedAt, syncCalendar]);
+
   const games = upcomingGames(data?.scheduledGames ?? []);
   const currentId = data?.currentGameId;
   const openIsListed = !!currentId && games.some((g) => g.id === currentId);
@@ -113,10 +149,19 @@ function ScheduleCard({ pill }: { pill: [PillKind, string] }) {
   );
   return (
     <section style={card} aria-label="Schedule">
-      <CardTitle right={<span title="Coming soon" style={{ color: C.blue, opacity: 0.4, fontSize: 14 }}>Sync calendar</span>}>Schedule</CardTitle>
-      {games.length > 0 && (
+      <CardTitle right={editable && (
+        <button className="h-link" onClick={() => setSyncOpen(true)} disabled={syncing}
+          title={linked ? 'Pull the latest from GameChanger' : 'Import your GameChanger schedule'}
+          style={{ display: 'inline-flex', alignItems: 'center', gap: 5, color: C.blue, fontSize: 14 }}>
+          <Icon name="calendar.badge.plus" size={14} color={C.blue} />{syncing ? 'Syncing…' : linked ? 'Sync' : 'Sync calendar'}
+        </button>
+      )}>Schedule</CardTitle>
+      {games.length > 0 ? (
         <div style={{ fontSize: 13, color: SUB, marginTop: 2 }}>Each game keeps its own lineup. Pick one to build it.</div>
+      ) : editable && !linked && (
+        <div style={{ fontSize: 13, color: SUB, marginTop: 2 }}>Link your GameChanger calendar to pick games from your schedule.</div>
       )}
+      {syncOpen && <CalendarSyncDialog onClose={() => setSyncOpen(false)} />}
       <div style={{ marginTop: 10 }}>
         {!openIsListed && current}
         {shown.map((g) => {
@@ -143,6 +188,8 @@ function ScheduleCard({ pill }: { pill: [PillKind, string] }) {
     </section>
   );
 }
+
+const STALE_MS = 5 * 60 * 60 * 1000;
 
 const startOfDay = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
 
