@@ -435,3 +435,7 @@ enabled = true
 # its own shared Authorization header instead (see the function's header).
 [functions.revenuecat-webhook]
 verify_jwt = false
+
+# Signed-in coaches only (the default, stated so it is not flipped by copying the block above).
+[functions.schedule-sync]
+verify_jwt = true

@@ -45,6 +45,7 @@ export function nextGameLineup<L extends Lineup>(lineup: L, gameInningCount: num
     battingOrder: [...lineup.battingOrder, ...returning],
     opponent: next.opponent.trim(),
     gameDate: next.gameDate,
+    gameDateChosen: true,
     innings: Array.from({ length: gameInningCount }, () => ({ assignments: {} })),
     absentPlayerIDs: [],
     status: 'draft',

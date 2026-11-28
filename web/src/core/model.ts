@@ -63,6 +63,8 @@ export interface InningAssignment {
 
 export interface Lineup {
   gameDate: Date;
+  /** A coach picked gameDate (lineups.game_date_chosen). Unset, it's just when the lineup was created. */
+  gameDateChosen?: boolean;
   opponent: string;
   battingOrder: PlayerID[];
   /** Runtime source of truth for inning count is innings.length, as on iOS. */
@@ -220,6 +222,20 @@ export const emptyLineup = (inningCount = DEFAULT_INNING_COUNT): Lineup => ({
   absentPlayerIDs: [],
   status: 'draft',
 });
+
+/**
+ * The game date to show and plan with. A past date nobody picked is the day
+ * the lineup was created, not a game, so it reads as today (same time of day).
+ * A picked date stays as it is, past or not.
+ */
+export function effectiveGameDate(gameDate: Date, chosen: boolean, now = new Date()): Date {
+  if (chosen) return gameDate;
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  if (gameDate >= today) return gameDate;
+  const d = new Date(gameDate);
+  d.setFullYear(now.getFullYear(), now.getMonth(), now.getDate());
+  return d;
+}
 
 export const displayName = (p: Pick<Player, 'firstName' | 'lastName'>) =>
   `${p.firstName} ${p.lastName}`;

@@ -306,7 +306,8 @@ function ExportCard({ icon, title, detail, locked, onClick, onDownload }: {
 
 // MARK: - Game details (opponent, date, time)
 
-function GameModal({ onClose }: { onClose(): void }) {
+/** Opponent, date and time for the open game. Also opened from the Home next-game tile. */
+export function GameModal({ onClose }: { onClose(): void }) {
   const w = useWorkbench();
   const [opponent, setOpponent] = useState(w.lineup.opponent);
   const [date, setDate] = useState(dateValue(w.lineup.gameDate));
@@ -314,7 +315,7 @@ function GameModal({ onClose }: { onClose(): void }) {
   const gameDate = fromInputs(date, time);
   const save = () => {
     if (!gameDate) return;
-    w.edit((l) => ({ ...l, opponent: opponent.trim(), gameDate }));
+    w.edit((l) => ({ ...l, opponent: opponent.trim(), gameDate, gameDateChosen: true }));
     onClose();
   };
   return (

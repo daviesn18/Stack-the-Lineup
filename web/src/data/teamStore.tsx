@@ -11,7 +11,7 @@ import {
   addToBattingOrder, benchUnplaced, changedInnings, completeBattingOrder, dropPositions, removePlayer, resizeInnings,
 } from '../core/lineupOps';
 import {
-  defaultFairPlayConfig, defaultPitchingConfig, type FairPlayConfig, type FieldPosition, type GameLog, type Lineup,
+  defaultFairPlayConfig, defaultPitchingConfig, effectiveGameDate, type FairPlayConfig, type FieldPosition, type GameLog, type Lineup,
   type PitchingConfig, type Player, type ScheduledGame,
 } from '../core/model';
 import { archivedMessage, resolveOpenLineup } from '../core/openGame';
@@ -42,6 +42,8 @@ export interface TeamData {
   gameLogs: GameLog[];
   /** The imported schedule, soonest first (iOS Team.scheduledGames). */
   scheduledGames: ScheduledGame[];
+  /** The team's GameChanger calendar link and when it was last pulled (schedule-sync). */
+  calendar: { url: string | null; syncedAt: Date | null };
   /** The scheduled game the open lineup belongs to (iOS currentGameID); unset for an ad-hoc lineup. */
   currentGameId?: string;
   /** Other scheduled games' saved lineups, by game id (iOS gameLineups). */
@@ -89,7 +91,9 @@ export function toLineup(r: Row): Lineup & { id: string } {
   }
   return {
     id: upperId(r.id),
-    gameDate: new Date(r.game_date),
+    // Shown as today if it's a past date nobody picked; never written back unless a coach picks it.
+    gameDate: effectiveGameDate(new Date(r.game_date), !!r.game_date_chosen),
+    gameDateChosen: !!r.game_date_chosen,
     opponent: r.opponent,
     battingOrder: up(r.batting_order),
     innings,
@@ -201,6 +205,10 @@ export async function loadTeam(teamId: string): Promise<TeamData> {
     lineup: benched,
     gameLogs: (logs as Row[]).map(toGameLog),
     scheduledGames,
+    calendar: {
+      url: t.calendar_subscription_url ?? null,
+      syncedAt: t.calendar_synced_at ? new Date(t.calendar_synced_at) : null,
+    },
     ...(lineup.scheduled_game_id ? { currentGameId: upperId(lineup.scheduled_game_id) } : {}),
     savedGames,
     ...(open.archived ? { archivedNotice: archivedMessage(open.archived) } : {}),
@@ -221,7 +229,11 @@ async function saveLineup(before: Lineup & { id: string }, after: Lineup & { id:
   if (!same(before.battingOrder, after.battingOrder)) fields.batting_order = after.battingOrder;
   if (!same(before.absentPlayerIDs, after.absentPlayerIDs)) fields.absent_player_ids = after.absentPlayerIDs;
   if (before.opponent !== after.opponent) fields.opponent = after.opponent;
-  if (before.gameDate.getTime() !== after.gameDate.getTime()) fields.game_date = after.gameDate.toISOString();
+  // Picking a date writes it even when it matches what was shown: an unpicked
+  // past date is shown as today but still stored as the old day.
+  const chosen = !before.gameDateChosen && !!after.gameDateChosen;
+  if (chosen || before.gameDate.getTime() !== after.gameDate.getTime()) fields.game_date = after.gameDate.toISOString();
+  if (chosen) fields.game_date_chosen = true;
   if (before.status !== after.status || before.lastFinalizedAt?.getTime() !== after.lastFinalizedAt?.getTime()) {
     fields.status = after.status;
     fields.last_finalized_by = after.lastFinalizedBy ?? null;
@@ -272,7 +284,26 @@ interface TeamStore {
    * then reloading the team. Resolves once the game is open.
    */
   openScheduledGame(gameId: string): Promise<void>;
+  /**
+   * Pulls the GameChanger calendar into the schedule (the schedule-sync Edge
+   * Function), after any pending saves, then reloads the team. `url` is a
+   * newly pasted link (owner only); without it the stored link is used.
+   */
+  syncCalendar(url?: string): Promise<CalendarSyncResult>;
+  /** Stops syncing (owner only). Games already imported, and their lineups, stay. */
+  unlinkCalendar(): Promise<CalendarSyncResult>;
   reload(): Promise<void>;
+}
+
+export type CalendarSyncResult = { ok: true; added: number; updated: number } | { ok: false; error: string };
+
+/** The message an Edge Function error carries, or a generic one. */
+async function functionError(error: { message: string; context?: unknown }): Promise<string> {
+  try {
+    const body = await (error.context as Response | undefined)?.json();
+    if (body && typeof body.error === 'string') return body.error;
+  } catch { /* not JSON */ }
+  return "Couldn't reach the server. Check your connection and try again.";
 }
 
 const Ctx = createContext<TeamStore | null>(null);
@@ -506,7 +537,7 @@ export function TeamProvider({ teamId, demo, children }: { teamId: string; demo?
         } else if (plan.kind === 'stamp') {
           // Stamping the game onto the lineup is an edit, so a finalized lineup reverts to draft.
           await must(supabase.from('lineups').update({
-            scheduled_game_id: gameId, game_date: game.date.toISOString(),
+            scheduled_game_id: gameId, game_date: game.date.toISOString(), game_date_chosen: true,
             ...(game.opponent !== undefined ? { opponent: game.opponent } : {}),
             ...(now.lineup.status === 'finalized' ? { status: 'draft', last_finalized_by: null, last_finalized_at: null } : {}),
           }).eq('id', now.lineup.id));
@@ -526,10 +557,37 @@ export function TeamProvider({ teamId, demo, children }: { teamId: string; demo?
     });
   }), [enqueue, demo, teamId, blocked]);
 
+  const syncCalendar = useCallback(async (url?: string): Promise<CalendarSyncResult> => {
+    const now = current.current;
+    if (!now || demo) return { ok: false, error: 'Calendar sync is off in this preview.' };
+    if (blocked(now, url === undefined ? 'edit' : 'settings')) return { ok: false, error: '' };
+    await queue.current;
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const { data: result, error } = await supabase.functions.invoke('schedule-sync', {
+      body: { teamId: now.team.id, url, since: today.toISOString(), zone: Intl.DateTimeFormat().resolvedOptions().timeZone },
+    });
+    if (error) return { ok: false, error: await functionError(error) };
+    await reload();
+    signal('schedule.import.completed', { count: result.games, added: result.added, updated: result.updated, source: 'url' });
+    return { ok: true, added: result.added, updated: result.updated };
+  }, [demo, blocked, reload]);
+
+  const unlinkCalendar = useCallback(async (): Promise<CalendarSyncResult> => {
+    const now = current.current;
+    if (!now || demo || blocked(now, 'settings')) return { ok: false, error: '' };
+    const { error } = await supabase.rpc('unlink_calendar', { p_team_id: now.team.id });
+    if (error) return { ok: false, error: error.message };
+    await reload();
+    signal('schedule.cleared');
+    return { ok: true, added: 0, updated: 0 };
+  }, [demo, blocked, reload]);
+
   const store: TeamStore = {
     data, loadError, saveError, saving: pending > 0, dismissSaveError: () => setSaveError(null),
     notice, dismissNotice: () => setNotice(null),
-    editLineup, addPlayer, updatePlayer, deletePlayer, updateTeam, startNewGame, updateGameLog, deleteGameLog, openScheduledGame, reload,
+    editLineup, addPlayer, updatePlayer, deletePlayer, updateTeam, startNewGame, updateGameLog, deleteGameLog, openScheduledGame,
+    syncCalendar, unlinkCalendar, reload,
   };
   return <Ctx.Provider value={store}>{children}</Ctx.Provider>;
 }

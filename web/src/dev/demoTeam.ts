@@ -76,6 +76,7 @@ export function demoTeam(): TeamData {
     lineup: { ...lineup, opponent: 'Mudcats' },
     gameLogs,
     scheduledGames,
+    calendar: { url: null, syncedAt: null },
     currentGameId: scheduledGames[0].id,
     savedGames: { [scheduledGames[1].id]: { lineupId: 'DEMO-LINEUP-2', status: 'draft', hasContent: true } },
     access: { role: 'owner', ownerId: 'DEMO-OWNER', ownerName: 'Coach Davies', coaches: [], myName: '' },
