@@ -12,7 +12,8 @@
 //   zone   the coach's IANA time zone, for times the feed leaves floating
 // → 200 { added, updated, games } or 4xx/5xx { error } with a message to show.
 //
-// verify_jwt stays on (the default): only signed-in coaches can call it.
+// verify_jwt stays on (the default), but a publishable key passes the gateway
+// too, so the function also requires a signed-in user before fetching anything.
 
 import { createClient } from 'npm:@supabase/supabase-js@2';
 
@@ -49,6 +50,10 @@ Deno.serve(async (req) => {
     global: { headers: { Authorization: req.headers.get('Authorization') ?? '' } },
     auth: { persistSession: false },
   });
+  // The gateway lets a request carrying only the publishable key through, and
+  // nothing should be fetched for someone who isn't signed in.
+  const { data: { user } } = await db.auth.getUser();
+  if (!user) return json(401, { error: 'Sign in to sync your calendar.' });
 
   // The link: the one pasted, or the team's stored one (readable by its coaches only).
   let link = body.url;
