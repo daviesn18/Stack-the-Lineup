@@ -39,6 +39,11 @@ struct SettingsView: View {
         NavigationStack {
             List {
 
+                // MARK: - Account (optional sign-in)
+                // First: the Players toolbar's profile icon opens this sheet,
+                // so the account is what the coach expects to land on.
+                AccountSection()
+
                 // MARK: - Pro Status
                 Section {
                     if purchaseManager.isPro {
@@ -106,14 +111,11 @@ struct SettingsView: View {
                 }
 
                 // MARK: - Help
-                // MARK: - Account (optional sign-in)
-                AccountSection()
-
                 Section("Help & Support") {
                     // Re-entry for anyone who skipped or dismissed the tour.
                     // TourInSettingsTip is armed by skipping the welcome cards and
                     // tells the coach the tour lives here in Settings. On iPhone it
-                    // anchors on the Players team card (the Settings gear is a nav-bar
+                    // anchors on the Players team card (the profile icon that opens Settings is a nav-bar
                     // ToolbarItem, which popoverTip can't attach to); on iPad it points
                     // at the header's content gear directly. Either way it names this
                     // screen rather than this row — a coach who skipped needs to be
