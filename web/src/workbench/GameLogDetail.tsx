@@ -5,21 +5,25 @@
 //
 // The Recap card is iOS's Game Recap ("How did we do?"), with Copy for texting it on.
 //
-// Not on the web yet: iOS's "Reuse this game" (copy to the current game, save
-// as a template), which waits for templates in the spring.
+// Save as template turns the game's rotation into a template (iOS GameLogDetailView);
+// iOS's "copy to the current game" isn't on the web yet.
 
 import { useEffect, useState, type ReactNode } from 'react';
 
 import { buildRecap, issueSentence, pitchingSentence, recapSummary } from '@/core/gameRecap';
 import { displayName, type FieldPosition, type GameLog } from '@/core/model';
+import { lineupFromGameLog, templateNameForLog } from '@/core/templates';
+import { canEdit } from '@/data/sharing';
 import { signal } from '@/data/analytics';
 import { useTeam } from '@/data/teamStore';
 
 import { Dialog, HeaderButton, Row } from './controls';
 import { Icon } from './Icon';
+import { LockBadge } from './pro';
 import { countsToSave, overLimit, PitchCountList, type Counts, type Pitcher } from './PitchCounts';
 import { PageHeader, PrimaryButton, SecondaryButton, SUB } from './Shell';
 import { useWorkbench } from './state';
+import { SaveTemplateDialog, useSaveGate } from './Templates';
 import { badgeColor, C, tint } from './theme';
 import { card } from './ui';
 
@@ -47,17 +51,27 @@ function usePeople(log: GameLog) {
   return { find, batting, grid };
 }
 
-type Open = 'pitches' | 'notes' | 'delete' | null;
+type Open = 'pitches' | 'notes' | 'delete' | 'template' | null;
 
 export function GameLogDetail({ log }: { log: GameLog }) {
   const w = useWorkbench();
   const people = usePeople(log);
   const [open, setOpen] = useState<Open>(null);
+  const saveGate = useSaveGate();
   const pitches = Object.entries(log.pitchCounts).filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1]);
 
   return (
     <div style={{ flex: 1, display: 'flex', flexDirection: 'column', minWidth: 0, background: C.grouped }}>
-      <PageHeader right={<SecondaryButton icon="trash" iconColor={C.red} onClick={() => setOpen('delete')}>Delete game</SecondaryButton>}>
+      <PageHeader right={<>
+        {canEdit(w.access) && (
+          <SecondaryButton icon="square.and.arrow.down" disabled={saveGate.state === 'pending'}
+            onClick={() => (saveGate.open ? setOpen('template') : saveGate.ask())}
+            title={saveGate.state === 'locked' ? 'More than one template is a Pro feature' : 'Reuse this rotation in a future game'}>
+            Save as template{saveGate.state === 'locked' && <LockBadge />}
+          </SecondaryButton>
+        )}
+        <SecondaryButton icon="trash" iconColor={C.red} onClick={() => setOpen('delete')}>Delete game</SecondaryButton>
+      </>}>
         <button className="h-link" onClick={() => w.openGameLog(null)} style={{ display: 'flex', alignItems: 'center', gap: 2, fontSize: 15, color: C.blue }}>
           <Icon name="chevron.left" size={18} color={C.blue} />Games
         </button>
@@ -113,6 +127,10 @@ export function GameLogDetail({ log }: { log: GameLog }) {
       {open === 'pitches' && <PitchCountsDialog log={log} onClose={() => setOpen(null)} />}
       {open === 'notes' && <NotesDialog log={log} onClose={() => setOpen(null)} />}
       {open === 'delete' && <DeleteDialog log={log} onClose={() => setOpen(null)} />}
+      {open === 'template' && (
+        <SaveTemplateDialog source={lineupFromGameLog(log, w.players, w.team.gameInningCount)} initialName={templateNameForLog(log)}
+          lockAll onClose={() => setOpen(null)} />
+      )}
     </div>
   );
 }

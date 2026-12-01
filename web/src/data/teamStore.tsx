@@ -12,11 +12,12 @@ import {
 } from '../core/lineupOps';
 import {
   defaultFairPlayConfig, defaultPitchingConfig, effectiveGameDate, type FairPlayConfig, type FieldPosition, type GameLog, type Lineup,
-  type PitchingConfig, type Player, type ScheduledGame,
+  type LineupTemplate, type PitchingConfig, type Player, type ScheduledGame,
 } from '../core/model';
 import { archivedMessage, resolveOpenLineup } from '../core/openGame';
 import { planOpenGame, type SavedGameLineup } from '../core/schedule';
 import { addGameLog, gameLogFrom, nextGameLineup, type ArchiveInput } from '../core/newGame';
+import { defaultTemplate, withDefaultTemplate } from '../core/templates';
 import { signal, takeTallies, teamOpened } from './analytics';
 import { readOpenLineup, rememberOpenLineup } from './openLineup';
 import { canChangeSettings, canEdit, isOwner, ownerDisplayName, resolveAccess, type MemberRow, type TeamAccess } from './sharing';
@@ -52,6 +53,19 @@ export interface TeamData {
   archivedNotice?: string;
   /** This coach's role on the team (Merge 4): owner, or a coach who joined from the invite link. */
   access: TeamAccess;
+  /** Saved lineup templates (iOS Team.lineupTemplates), in no particular order: see core/templates sortTemplates. */
+  templates: LineupTemplate[];
+  /** The template that fills every new game (teams.default_template_id), while it still exists. */
+  defaultTemplateId?: string;
+}
+
+function toTemplate(r: Row): LineupTemplate {
+  return {
+    id: upperId(r.id), name: r.name, battingOrder: up(r.batting_order), createdAt: new Date(r.created_at),
+    positionLocks: (r.template_locks ?? []).map((k: Row) => ({
+      id: upperId(k.id), playerID: upperId(k.player_id), position: k.position, innings: [k.first_inning, k.last_inning],
+    })),
+  };
 }
 
 function toScheduledGame(g: Row): ScheduledGame {
@@ -123,14 +137,19 @@ async function must<T>(p: PromiseLike<{ data: T; error: { message: string } | nu
 }
 
 export async function loadTeam(teamId: string): Promise<TeamData> {
-  const [t, lineupRefs, logs, games, session] = await Promise.all([
+  const [t, lineupRefs, logs, games, templateRows, session] = await Promise.all([
     must(supabase.from('teams').select('*, team_members(user_id, role, name, joined_at)').eq('id', teamId).single()),
     must(supabase.from('lineups').select('id, scheduled_game_id').eq('team_id', teamId).is('deleted_at', null)),
     must(supabase.from('game_logs').select('*, pitch_counts(player_id, pitches)').eq('team_id', teamId)
       .is('deleted_at', null).order('game_date', { ascending: false })),
     must(supabase.from('scheduled_games').select('*').eq('team_id', teamId).is('deleted_at', null).order('starts_at')),
+    must(supabase.from('lineup_templates').select('*, template_locks(*)').eq('team_id', teamId).is('deleted_at', null)),
     supabase.auth.getSession(),
   ]);
+  const templates = (templateRows as Row[]).map(toTemplate);
+  // A default pointing at a deleted template is no default (iOS keeps only ids it has).
+  const defaultTemplateId = t.default_template_id && templates.some((x) => x.id === upperId(t.default_template_id))
+    ? upperId(t.default_template_id) : undefined;
   const scheduledGames = (games as Row[]).map(toScheduledGame);
   const gameId = (id: string | null | undefined) => (id ? upperId(id) : null);
 
@@ -213,6 +232,8 @@ export async function loadTeam(teamId: string): Promise<TeamData> {
     savedGames,
     ...(open.archived ? { archivedNotice: archivedMessage(open.archived) } : {}),
     access,
+    templates,
+    ...(defaultTemplateId ? { defaultTemplateId } : {}),
   };
 }
 
@@ -240,6 +261,8 @@ async function saveLineup(before: Lineup & { id: string }, after: Lineup & { id:
     fields.last_finalized_at = after.lastFinalizedAt?.toISOString() ?? null;
   }
   if (before.innings.length !== after.innings.length) fields.inning_count = after.innings.length;
+  // Which template filled the grid, so its cells ask before an override (iOS Lineup.defaultTemplateID).
+  if (before.defaultTemplateID !== after.defaultTemplateID) fields.default_template_id = after.defaultTemplateID ?? null;
   if (Object.keys(fields).length) await must(supabase.from('lineups').update(fields).eq('id', after.id));
 }
 
@@ -292,6 +315,16 @@ interface TeamStore {
   syncCalendar(url?: string): Promise<CalendarSyncResult>;
   /** Stops syncing (owner only). Games already imported, and their lineups, stay. */
   unlinkCalendar(): Promise<CalendarSyncResult>;
+  /**
+   * Saves a new template with its locks (iOS saveTemplate). The Pro check
+   * (first template free) is the caller's, as on iOS. `makeDefault` needs the
+   * owner, since the default is a team setting; a coach's request is ignored.
+   */
+  saveTemplate(template: LineupTemplate, makeDefault: boolean): void;
+  /** Removes a template (a soft delete); it stops being the default or marking the grid. */
+  deleteTemplate(id: string): void;
+  /** Makes a template the one that fills every new game, or clears it with null (owner only). */
+  setDefaultTemplate(id: string | null): void;
   reload(): Promise<void>;
 }
 
@@ -460,7 +493,10 @@ export function TeamProvider({ teamId, demo, children }: { teamId: string; demo?
     const log = archive && gameLogFrom(now.lineup, now.players, count, now.team.coachName, {
       ...archive, id: crypto.randomUUID().toUpperCase(), archivedAt: new Date(),
     });
-    const lineup = nextGameLineup(now.lineup, count, next);
+    // A new game is where the default template earns its keep (iOS archiveCurrentLineup).
+    const template = defaultTemplate(now.templates, now.defaultTemplateId);
+    const lineup = withDefaultTemplate(nextGameLineup(now.lineup, count, next), template, now.players, count);
+    if (template) signal('template.default.autoApplied');
     // The next game is an ad-hoc lineup: a scheduled game that was open has been
     // played (archive) or set aside, so its slot is let go, as on iOS.
     const { currentGameId: wasGame, ...rest } = now;
@@ -543,10 +579,22 @@ export function TeamProvider({ teamId, demo, children }: { teamId: string; demo?
           }).eq('id', now.lineup.id));
         } else {
           target = crypto.randomUUID().toUpperCase();
+          // A game with no lineup yet starts from the default template, as a new game does (iOS applyScheduledGame).
+          const template = defaultTemplate(now.templates, now.defaultTemplateId);
           await must(supabase.from('lineups').insert({
             id: target, team_id: now.team.id, scheduled_game_id: gameId, game_date: game.date.toISOString(),
             opponent: game.opponent ?? '', inning_count: now.team.gameInningCount,
+            ...(template ? { default_template_id: template.id } : {}),
           }));
+          if (template) {
+            const filled = withDefaultTemplate<Lineup>(
+              { ...now.lineup, innings: [] }, template, now.players, now.team.gameInningCount,
+            ).innings;
+            const body: Record<string, Record<string, FieldPosition>> = {};
+            filled.forEach((inn, i) => { if (Object.keys(inn.assignments).length) body[String(i)] = inn.assignments; });
+            if (Object.keys(body).length) await must(supabase.rpc('save_innings', { p_lineup_id: target, p_innings: body }));
+            signal('template.default.autoApplied');
+          }
         }
         // This browser's own open game (Merge 3); other devices and coaches stay put.
         rememberOpenLineup(teamId, { lineupId: target, gameId });
@@ -583,13 +631,86 @@ export function TeamProvider({ teamId, demo, children }: { teamId: string; demo?
     return { ok: true, added: 0, updated: 0 };
   }, [demo, blocked, reload]);
 
+  const saveTemplate = useCallback((template: LineupTemplate, makeDefault: boolean) => {
+    const now = current.current;
+    if (!now || blocked(now, 'edit')) return;
+    const asDefault = makeDefault && canChangeSettings(now.access);
+    set({
+      ...now,
+      templates: [...now.templates, template],
+      ...(asDefault ? { defaultTemplateId: template.id, lineup: withoutGridLink(now.lineup) } : {}),
+    });
+    signal('template.saved', { templateCount: now.templates.length + 1 });
+    if (asDefault) signal('template.default.set');
+    enqueue(async () => {
+      await must(supabase.from('lineup_templates').insert({
+        id: template.id, team_id: now.team.id, name: template.name, batting_order: template.battingOrder,
+        created_at: template.createdAt.toISOString(),
+      }));
+      if (template.positionLocks.length) {
+        const { error } = await supabase.from('template_locks').insert(template.positionLocks.map((k) => ({
+          id: k.id, template_id: template.id, team_id: now.team.id, player_id: k.playerID, position: k.position,
+          first_inning: k.innings[0], last_inning: k.innings[1],
+        })));
+        if (error) {
+          // Never leave a template without the locks the coach chose.
+          await supabase.from('lineup_templates').update({ deleted_at: new Date().toISOString() }).eq('id', template.id);
+          throw new Error(error.message);
+        }
+      }
+      if (asDefault) {
+        await must(supabase.from('teams').update({ default_template_id: template.id }).eq('id', now.team.id));
+        await saveLineup(now.lineup, withoutGridLink(now.lineup));
+      }
+    });
+  }, [enqueue, blocked]);
+
+  const deleteTemplate = useCallback((id: string) => {
+    const now = current.current;
+    if (!now || blocked(now, 'edit')) return;
+    const wasDefault = now.defaultTemplateId === id;
+    const lineup = now.lineup.defaultTemplateID === id ? withoutGridLink(now.lineup) : now.lineup;
+    const { defaultTemplateId: _d, ...rest } = now;
+    set({ ...(wasDefault ? rest : now), templates: now.templates.filter((t) => t.id !== id), lineup });
+    signal('template.deleted');
+    enqueue(async () => {
+      await must(supabase.from('lineup_templates').update({ deleted_at: new Date().toISOString() }).eq('id', id));
+      // Only the owner can write the team row; a coach's delete leaves a pointer every app ignores.
+      if (wasDefault && canChangeSettings(now.access)) {
+        await must(supabase.from('teams').update({ default_template_id: null }).eq('id', now.team.id));
+      }
+      await saveLineup(now.lineup, lineup);
+    });
+  }, [enqueue, blocked]);
+
+  const setDefaultTemplate = useCallback((id: string | null) => {
+    const now = current.current;
+    if (!now || blocked(now, 'settings') || (now.defaultTemplateId ?? null) === id) return;
+    // The open grid wasn't built from the new default, so it mustn't claim its cells (iOS setDefaultTemplate).
+    const lineup = withoutGridLink(now.lineup);
+    const { defaultTemplateId: _d, ...rest } = now;
+    set({ ...rest, ...(id ? { defaultTemplateId: id } : {}), lineup });
+    signal(id ? 'template.default.set' : 'template.default.cleared');
+    enqueue(async () => {
+      await must(supabase.from('teams').update({ default_template_id: id }).eq('id', now.team.id));
+      await saveLineup(now.lineup, lineup);
+    });
+  }, [enqueue, blocked]);
+
   const store: TeamStore = {
     data, loadError, saveError, saving: pending > 0, dismissSaveError: () => setSaveError(null),
     notice, dismissNotice: () => setNotice(null),
     editLineup, addPlayer, updatePlayer, deletePlayer, updateTeam, startNewGame, updateGameLog, deleteGameLog, openScheduledGame,
-    syncCalendar, unlinkCalendar, reload,
+    syncCalendar, unlinkCalendar, saveTemplate, deleteTemplate, setDefaultTemplate, reload,
   };
   return <Ctx.Provider value={store}>{children}</Ctx.Provider>;
+}
+
+/** The open lineup no longer traced to a template, so none of its cells ask before an override. */
+function withoutGridLink<L extends Lineup>(l: L): L {
+  if (!l.defaultTemplateID) return l;
+  const { defaultTemplateID: _t, ...rest } = l;
+  return rest as L;
 }
 
 function playerRow(p: Player) {

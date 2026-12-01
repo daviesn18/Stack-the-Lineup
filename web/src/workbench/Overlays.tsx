@@ -9,6 +9,7 @@ import { isInfield, isNonFielding, POSITION_NAMES, type Player } from '@/core/mo
 
 import { useGate } from './pro';
 import { useWorkbench } from './state';
+import { OverrideConfirm } from './Templates';
 import { badgeColor, C, playerAvatar, TIER_RANK, TIER_STYLE, tint } from './theme';
 
 export function Overlays() {
@@ -22,6 +23,7 @@ export function Overlays() {
       {w.picker && <Picker />}
       {w.menu && <ContextMenu />}
       {w.toast && <Toast />}
+      <OverrideConfirm />
     </>
   );
 }

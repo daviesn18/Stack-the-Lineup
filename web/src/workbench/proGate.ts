@@ -8,7 +8,7 @@
 export type ProFeature =
   | 'autofill'            // Auto-Fill, including instructions
   | 'player_preferences'  // Position Preferences and Hitting Archetypes
-  | 'lineup_template'     // more than one template (templates aren't on web yet: Web 12)
+  | 'lineup_template'     // more than one template; the first is free
   | 'pdf_export'          // Coaches Guide PDF; the lineup card stays free
   | 'shared_teams'        // making a team's invite link (joining needs no Pro)
   | 'game_history'        // Season stats and the game log

@@ -15,6 +15,7 @@ import { statusLabel } from '@/print/lineupPdf';
 import { Icon } from './Icon';
 import { playingTime } from './fairPlayIssues';
 import { useGate } from './pro';
+import { TemplateButtons } from './Templates';
 import { BORDER, FILL, StepTitle, SUB } from './Shell';
 import { useWorkbench, type DefView } from './state';
 import { badgeColor, C, tint } from './theme';
@@ -85,6 +86,7 @@ function AutoFillExtras() {
             <div style={{ fontSize: 12, color: SUB }}>Auto-Fill follows these, fills open spots only, and keeps anything you&apos;ve set.</div>
           </div>
         </details> : <span style={{ flex: 1 }} />}
+        <TemplateButtons />
         <button className="h-link" onClick={() => w.edit((l) => clearPositions(l), 'All positions cleared')}
           style={{ alignSelf: 'flex-start', color: C.red, fontSize: 13 }}>Clear positions</button>
       </div>
