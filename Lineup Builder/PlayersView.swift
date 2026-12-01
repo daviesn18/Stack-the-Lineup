@@ -8,8 +8,15 @@ import UniformTypeIdentifiers
 struct PlayersView: View {
     @EnvironmentObject var store: LineupStore
     @EnvironmentObject var purchaseManager: PurchaseManager
+    @EnvironmentObject var account: AccountManager
     @Environment(\.verticalSizeClass) var verticalSizeClass
     @Environment(\.horizontalSizeClass) var horizontalSizeClass
+
+    /// When the coach last closed the account card (seconds since 1970; 0 =
+    /// never). It comes back after `AccountPromptCard.snoozeDays`, and goes
+    /// for good once they sign in.
+    @AppStorage("accountPromptDismissedAt") private var accountPromptDismissedAt: Double = 0
+    @State private var signInStart: SignInStart?
 
     /// True when the Players tab is the one on screen. The iPad dashboard
     /// embeds this view and leaves it at the default; its tour anchors are
@@ -41,15 +48,22 @@ struct PlayersView: View {
     @State private var importError: ImportErrorWrapper?
     @State private var completionPrompt: CompletionPrompt?
 
-    // Roster export flow
-    @State private var exportShareItem: ExportShareItem?
-
     private var isReadOnly: Bool { store.activeTeam.isReadOnly }
 
-    private struct ExportShareItem: Identifiable {
-        let id = UUID()
-        let data: Data
-        let filename: String
+    /// Which screen the sign-in sheet opens on.
+    private enum SignInStart: String, Identifiable {
+        case create, signIn
+        var id: String { rawValue }
+    }
+
+    /// Signed out, the account has finished loading (so a signed-in coach
+    /// never sees it flash at launch), and not snoozed.
+    private var showsAccountPrompt: Bool {
+        guard account.isLoaded, !account.isSignedIn else { return false }
+        guard accountPromptDismissedAt > 0 else { return true }
+        let snoozedUntil = Date(timeIntervalSince1970: accountPromptDismissedAt)
+            .addingTimeInterval(AccountPromptCard.snoozeDays * 86_400)
+        return Date() >= snoozedUntil
     }
 
     private struct ParsedImport: Identifiable {
@@ -150,18 +164,52 @@ struct PlayersView: View {
                     dismissButton: .default(Text("OK"))
                 )
             }
-            .sheet(item: $exportShareItem) { item in
-                ShareSheet(items: [item.data], filename: item.filename)
+            .sheet(item: $signInStart) { start in
+                NavigationStack {
+                    SignInView(startCreating: start == .create)
+                        .toolbar {
+                            ToolbarItem(placement: .cancellationAction) {
+                                Button("Cancel") { signInStart = nil }
+                            }
+                        }
+                }
+                .environmentObject(account)
             }
         }
     }
 
     private var playerList: some View {
         List {
+            accountPromptSection
             teamCardSection
             playerRowsSection
             emptyStateSection
             clearAllSection
+        }
+    }
+
+    @ViewBuilder
+    private var accountPromptSection: some View {
+        if showsAccountPrompt {
+            Section {
+                AccountPromptCard(
+                    onCreate: {
+                        Analytics.signal("account.prompt.tapped", parameters: ["action": "create"])
+                        signInStart = .create
+                    },
+                    onSignIn: {
+                        Analytics.signal("account.prompt.tapped", parameters: ["action": "signIn"])
+                        signInStart = .signIn
+                    },
+                    onDismiss: {
+                        Analytics.signal("account.prompt.dismissed")
+                        withAnimation { accountPromptDismissedAt = Date().timeIntervalSince1970 }
+                    }
+                )
+                .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 0, trailing: 16))
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
+            }
         }
     }
 
@@ -177,7 +225,7 @@ struct PlayersView: View {
             .tourTip(Tour.players.currentTip as? PlayersTeamSetupTip, arrowEdge: .top,
                      enabled: horizontalSizeClass != .regular && isTourTabActive)
             // Re-entry hint for coaches who skipped the welcome. It wants to point
-            // at the Settings gear, but that lives in a nav-bar ToolbarItem where
+            // at the profile icon that opens Settings, but that lives in a nav-bar ToolbarItem where
             // popoverTip won't present (see [[tipkit-toolbar-anchor-fails]]), so it
             // anchors here on the team card just below it — the copy names Settings.
             // Gated on the Players arc being exhausted (`currentTip == nil`) so it
@@ -342,41 +390,23 @@ struct PlayersView: View {
         }
         ToolbarItem(placement: .navigationBarTrailing) {
             HStack(spacing: 16) {
-                if !store.players.isEmpty {
-                    Button {
-                        exportRoster()
-                    } label: {
-                        Image(systemName: "square.and.arrow.up")
-                    }
-                }
-                if horizontalSizeClass != .regular {
-                    Button {
-                        showingSettings = true
-                    } label: {
-                        Image(systemName: "gearshape.fill")
-                    }
-                }
                 Button {
                     showingTips = true
                 } label: {
                     Image(systemName: "info.circle")
                 }
+                // Account and app settings. iPad keeps its own gear in the
+                // dashboard header, so this is iPhone only.
+                if horizontalSizeClass != .regular {
+                    Button {
+                        showingSettings = true
+                    } label: {
+                        ProfileToolbarIcon(signedOut: account.isLoaded && !account.isSignedIn)
+                    }
+                    .accessibilityLabel(account.isSignedIn ? "Account and Settings" : "Settings, not signed in")
+                }
             }
         }
-    }
-
-    // MARK: - Roster Export
-
-    private func exportRoster() {
-        guard let data = RosterExporter.export(
-            players: store.players,
-            teamName: store.teamName
-        ) else { return }
-        let filename = RosterExporter.filename(teamName: store.teamName)
-        exportShareItem = ExportShareItem(data: data, filename: filename)
-        Analytics.signal("roster.export.completed", parameters: [
-            "playerCount": "\(store.players.count)"
-        ])
     }
 
     // MARK: - Roster Import
@@ -500,31 +530,44 @@ private struct TeamCardView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            // Header row — swatch + name + gear + divider + switch, all on one line
+            // Header row: swatch + name open team settings; divider; switch.
+            // The whole name area is the button, so there's no second gear
+            // to confuse with the app's Settings.
             HStack(spacing: 12) {
-                Circle()
-                    .fill(store.teamColor)
-                    .frame(width: 30, height: 30)
-                    .overlay(
-                        Circle().strokeBorder(Color.black.opacity(0.06), lineWidth: 1)
-                    )
-
-                Text(store.teamName.isEmpty ? "Unnamed Team" : store.teamName)
-                    .font(.title3.weight(.bold))
-                    .lineLimit(1)
-
-                Spacer(minLength: 4)
-
-                // Settings gear — opens Edit Team sheet
                 Button(action: onSettings) {
-                    Image(systemName: "gearshape.fill")
-                        .font(.system(size: 18))
-                        .foregroundColor(.blue)
+                    HStack(spacing: 12) {
+                        Circle()
+                            .fill(store.teamColor)
+                            .frame(width: 30, height: 30)
+                            .overlay(
+                                Circle().strokeBorder(Color.black.opacity(0.06), lineWidth: 1)
+                            )
+
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(store.teamName.isEmpty ? "Unnamed Team" : store.teamName)
+                                .font(.title3.weight(.bold))
+                                .foregroundStyle(.primary)
+                                .lineLimit(1)
+                            Text("Team settings")
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                        }
+
+                        Spacer(minLength: 4)
+
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(Color(.tertiaryLabel))
+                    }
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("\(store.teamName.isEmpty ? "Unnamed Team" : store.teamName), team settings")
+                .accessibilityAddTraits(.isButton)
 
                 Divider()
-                    .frame(width: 0.5, height: 22)
+                    .frame(width: 0.5, height: 30)
 
                 // Add Team when solo, Switch when multiple teams exist
                 Button(action: store.teams.count > 1 ? onSwitch : onAddTeam) {
@@ -582,6 +625,92 @@ private struct TeamCardView: View {
         }
         .background(Color(.secondarySystemGroupedBackground))
         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+    }
+}
+
+// MARK: - Account prompt
+
+/// The Players tab's nudge to make an account. Shown only while signed out;
+/// closing it snoozes it for `snoozeDays`.
+private struct AccountPromptCard: View {
+    static let snoozeDays: Double = 30
+
+    let onCreate: () -> Void
+    let onSignIn: () -> Void
+    let onDismiss: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .top, spacing: 12) {
+                Image(systemName: "icloud.and.arrow.up")
+                    .font(.system(size: 18, weight: .medium))
+                    .foregroundStyle(.blue)
+                    .frame(width: 36, height: 36)
+                    .background(Color.blue.opacity(0.15), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                    .accessibilityHidden(true)
+
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Save your team to an account")
+                        .font(.headline)
+                    Text("Back up your roster and game history, and plan lineups on iPhone, iPad and the web.")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+                Image(systemName: "xmark")
+                    .font(.system(size: 12, weight: .bold))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 28, height: 28)
+                    .background(Color(.tertiarySystemFill), in: Circle())
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+                    .onTapGesture(perform: onDismiss)
+                    .accessibilityElement()
+                    .accessibilityLabel("Not now")
+                    .accessibilityAddTraits(.isButton)
+                    .accessibilityAction { onDismiss() }
+                    .padding(.top, -8)
+                    .padding(.trailing, -8)
+            }
+
+            HStack(spacing: 8) {
+                Button(action: onCreate) {
+                    Text("Create Account")
+                        .font(.subheadline.weight(.semibold))
+                        .padding(.horizontal, 6)
+                }
+                .buttonStyle(.borderedProminent)
+                .buttonBorderShape(.capsule)
+
+                Button("Sign In", action: onSignIn)
+                    .font(.subheadline)
+                    .buttonStyle(.borderless)
+                    .padding(.horizontal, 8)
+            }
+            .padding(.leading, 48)
+        }
+        .padding(16)
+        .background(Color(.secondarySystemGroupedBackground))
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+    }
+}
+
+/// The toolbar's way into Settings and the account. A dot shows while signed out.
+private struct ProfileToolbarIcon: View {
+    let signedOut: Bool
+
+    var body: some View {
+        Image(systemName: "person.crop.circle")
+            .overlay(alignment: .topTrailing) {
+                if signedOut {
+                    Circle()
+                        .fill(Color.orange)
+                        .frame(width: 8, height: 8)
+                        .offset(x: 2, y: -1)
+                }
+            }
     }
 }
 
@@ -975,6 +1104,20 @@ struct TeamFormView: View {
                             }
                         }
 
+                        // Players only (moved here from the Players toolbar,
+                        // where it sat beside the full team export).
+                        if !(store.teams.first(where: { $0.id == id })?.players.isEmpty ?? true) {
+                            Button {
+                                exportRoster(id: id)
+                            } label: {
+                                HStack {
+                                    Label("Export Roster Only", systemImage: "person.3")
+                                        .foregroundColor(.primary)
+                                    Spacer()
+                                }
+                            }
+                        }
+
                         Button {
                             showingTeamFilePicker = true
                         } label: {
@@ -988,7 +1131,7 @@ struct TeamFormView: View {
                     } header: {
                         Text("Backup & Transfer")
                     } footer: {
-                        Text("Export a .stlteam file to back the team up, or move it to another device.")
+                        Text("Export a .stlteam file to back the team up, or move it to another device. The roster file holds players only, to start another team.")
                     }
 
                     // Assistant Coaches — one row into TeamSharingView, which owns
@@ -1329,6 +1472,16 @@ struct TeamFormView: View {
         Analytics.signal("team.exported", parameters: [
             "player_count": "\(team.players.count)",
             "game_count": "\(team.gameLogs.count)"
+        ])
+    }
+
+    private func exportRoster(id: UUID) {
+        guard let team = store.teams.first(where: { $0.id == id }),
+              let data = RosterExporter.export(players: team.players, teamName: team.name) else { return }
+        let filename = RosterExporter.filename(teamName: team.name)
+        teamExportShareItem = TeamExportShareItem(data: data, filename: filename)
+        Analytics.signal("roster.export.completed", parameters: [
+            "playerCount": "\(team.players.count)"
         ])
     }
 
