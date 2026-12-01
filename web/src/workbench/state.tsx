@@ -9,8 +9,9 @@ import {
 
 import { runAutoFill, type AutoFillOutcome } from '@/core/autofillCoordinator';
 import { activeFieldPositions, activePlayers, openPositions } from '@/core/fairPlay';
-import { displayPlayers, gridNames, moveBatter, place, unbench } from '@/core/lineupOps';
-import type { FieldPosition, Lineup, Player } from '@/core/model';
+import { completeBattingOrder, displayPlayers, gridNames, moveBatter, place, unbench } from '@/core/lineupOps';
+import { POSITION_NAMES, type FieldPosition, type Lineup, type LineupTemplate, type Player } from '@/core/model';
+import { applyTemplate, overrideOf, type Override } from '@/core/templates';
 import { signal, tally } from '@/data/analytics';
 import { useTeam, type TeamData } from '@/data/teamStore';
 
@@ -86,6 +87,11 @@ export interface Workbench extends TeamData {
   place(pid: string, inning: number, pos: FieldPosition | null, via: AssignVia): void;
   /** Quick Set: the same placement across several innings at once. */
   placeMany(pid: string, innings: number[], pos: FieldPosition | null, via: AssignVia): void;
+  /** A grid edit that would change a cell the default template filled, waiting on "Continue?" (iOS). */
+  pendingOverride: { message: string; run(): void } | null;
+  resolveOverride(go: boolean): void;
+  /** Rebuilds the open lineup from a saved template; toasts with Undo. */
+  applyTemplate(template: LineupTemplate): void;
   /** Any lineup edit; with `toast`, shows it with Undo for `ms` (default 5s). */
   edit(fn: (l: Lineup) => Lineup, toast?: string, ms?: number): void;
   toast: ToastState | null;
@@ -120,6 +126,7 @@ export function WorkbenchProvider({ children }: { children: ReactNode }) {
   const [newGameOpen, setNewGameOpen] = useState(false);
   const [intro, setIntro] = useState<'welcome' | 'whatsNew' | null>(null);
   const [pendingLeave, setPendingLeave] = useState<(() => void) | null>(null);
+  const [pendingOverride, setPendingOverride] = useState<{ message: string; run(): void } | null>(null);
   const settingsDirty = useRef(false);
   const [toast, setToast] = useState<ToastState | null>(null);
   const [dropKey, setDropKey] = useState<string | null>(null);
@@ -159,6 +166,14 @@ export function WorkbenchProvider({ children }: { children: ReactNode }) {
     editLineup(fn);
     if (toastText) showToast(toastText, before, ms);
   }, [editLineup, lineup, showToast]);
+
+  /** Runs a grid edit now, or after the coach agrees to override the default template. */
+  const guarded = (pid: string, innings: number[], pos: FieldPosition | null, run: () => void) => {
+    const found = innings.map((i) => [i, overrideOf(lineup, data!.templates, pid, i, pos)] as const).find(([, o]) => o);
+    if (!found) { run(); return; }
+    closeOverlays(); setDropKey(null);
+    setPendingOverride({ message: overrideMessage(found[1]!, found[0], pid, pos, derived.byId), run });
+  };
 
   const leave = (fn: () => void) => {
     if (screen === 'settings' && settingsDirty.current) setPendingLeave(() => fn);
@@ -234,11 +249,28 @@ export function WorkbenchProvider({ children }: { children: ReactNode }) {
       if (discard && fn) { settingsDirty.current = false; fn(); }
     },
 
-    place: (pid, i, pos, via) => { closeOverlays(); setDropKey(null); tally(`assign.${via}`); editLineup((l) => place(l, pid, i, pos)); },
-    placeMany: (pid, innings, pos, via) => {
+    place: (pid, i, pos, via) => guarded(pid, [i], pos, () => {
+      closeOverlays(); setDropKey(null); tally(`assign.${via}`); editLineup((l) => place(l, pid, i, pos));
+    }),
+    placeMany: (pid, innings, pos, via) => guarded(pid, innings, pos, () => {
       closeOverlays(); setDropKey(null); tally(`assign.${via}`);
       if (innings.length > 1) signal('quickset.applied', { inningCount: innings.length });
       editLineup((l) => innings.reduce((acc, i) => place(acc, pid, i, pos), l));
+    }),
+    pendingOverride,
+    resolveOverride: (go) => {
+      const run = pendingOverride?.run;
+      setPendingOverride(null);
+      if (go && run) run();
+    },
+    applyTemplate: (t) => {
+      closeOverlays();
+      const isDefault = t.id === data!.defaultTemplateId;
+      // A player added since the template was saved still needs a place in the order.
+      edit((l) => completeBattingOrder(applyTemplate(l, t, players, team.gameInningCount, data!.defaultTemplateId), players),
+        `Applied “${t.name}”`, 10_000);
+      // No template name: coaches name templates after players, and signals carry no names.
+      signal('template.applied', { isDefault, lockCount: t.positionLocks.length });
     },
     edit,
     toast, showToast,
@@ -294,3 +326,14 @@ export const reorderTo = (lineup: Lineup, active: Player[], pid: string, targetI
   // Until a batting order is saved, the roster order stands in for it.
   return to < 0 ? lineup : moveBatter({ ...lineup, battingOrder: active.map((p) => p.id) }, pid, to);
 };
+
+/** iOS DefensiveGridView's defaultOverrideMessage, in the web's words for a cleared spot. */
+function overrideMessage(o: Override, inning: number, pid: string, to: FieldPosition | null, byId: Map<string, Player>): string {
+  const name = (id: string) => byId.get(id)?.firstName ?? 'This player';
+  const n = inning + 1;
+  if (o.kind === 'moving') {
+    const where = to ? `Moving them to ${POSITION_NAMES[to]}` : 'Taking them out of that spot';
+    return `“${o.templateName}” has ${name(o.pid)} at ${POSITION_NAMES[o.from]} for inning ${n}. ${where} overrides your default template for this game. Continue?`;
+  }
+  return `“${o.templateName}” has ${name(o.occupant)} at ${to ? POSITION_NAMES[to] : 'that spot'} for inning ${n}. Putting ${name(pid)} there overrides your default template for this game. Continue?`;
+}

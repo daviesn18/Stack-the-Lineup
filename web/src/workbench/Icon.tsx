@@ -5,7 +5,7 @@ import type { CSSProperties } from 'react';
 
 import {
   Archive, ArrowRight, Copy, Link, LogOut, Eye, Calendar, CreditCard, Smartphone, Check, CalendarPlus, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, CircleCheck, CircleMinus, CirclePlus, Diamond, Download,
-  FileText, GripVertical, History, Info, Layers, ListOrdered, Lock, Pencil, Star, PersonStanding, Plus, Settings, Share, ShieldCheck, Trash2, TriangleAlert, UserPlus, Users, Zap,
+  FileText, GripVertical, History, Info, Layers, ListOrdered, Lock, LockOpen, Pencil, Star, PersonStanding, Plus, Settings, Share, ShieldCheck, Trash2, TriangleAlert, UserPlus, Users, Zap,
   type LucideIcon,
 } from 'lucide-react';
 
@@ -49,6 +49,8 @@ const MAP: Record<string, LucideIcon> = {
   pencil: Pencil,
   'lock.fill': Lock,
   'star.fill': Star,
+  star: Star,
+  'lock.open': LockOpen,
   'square.stack.3d.up.fill': Layers,
   trash: Trash2,
   iphone: Smartphone,

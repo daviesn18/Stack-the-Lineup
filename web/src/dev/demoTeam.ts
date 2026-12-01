@@ -80,5 +80,14 @@ export function demoTeam(): TeamData {
     currentGameId: scheduledGames[0].id,
     savedGames: { [scheduledGames[1].id]: { lineupId: 'DEMO-LINEUP-2', status: 'draft', hasContent: true } },
     access: { role: 'owner', ownerId: 'DEMO-OWNER', ownerName: 'Coach Davies', coaches: [], myName: '' },
+    // One saved template (pitchers and catcher locked), so Apply template has something to list.
+    templates: [{
+      id: 'DEMO-TEMPLATE', name: 'Usual battery', battingOrder: players.map((p) => p.id), createdAt: daysAgo(20),
+      positionLocks: [
+        { id: 'DEMO-LOCK-1', playerID: id('jr'), position: 'P', innings: [0, 1] },
+        { id: 'DEMO-LOCK-2', playerID: id('nc'), position: 'P', innings: [2, 3] },
+        { id: 'DEMO-LOCK-3', playerID: id('tn'), position: 'C', innings: [0, 3] },
+      ],
+    }],
   };
 }
