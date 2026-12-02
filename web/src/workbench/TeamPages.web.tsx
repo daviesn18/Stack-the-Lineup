@@ -11,7 +11,7 @@ import { DEFAULT_INNING_COUNT } from '@/core/model';
 import { useAuth, useIsPro } from '@/data/auth';
 import { signal } from '@/data/analytics';
 import { teamToAutoOpen } from '@/data/landing';
-import { inviteFromAccount, takeInvite } from '@/data/pendingInvite';
+import { handOffInvite, inviteFromAccount, takeInvite } from '@/data/pendingInvite';
 import { supabase } from '@/data/supabase';
 import { createTeam, importTeam, listTeams, previewImport, type ImportOutcome, type ImportPreview, type TeamSummary } from '@/data/teams';
 
@@ -36,7 +36,7 @@ export function TeamsPage() {
   const [creating, setCreating] = useState(false);
 
   useFocusEffect(useCallback(() => {
-    if (invite) { router.replace({ pathname: '/join/[token]', params: { token: invite, resume: '1' } }); return; }
+    if (invite) { handOffInvite(invite); router.replace({ pathname: '/join/[token]', params: { token: invite } }); return; }
     listTeams().then((list) => {
       // Signing in with one team goes straight to it; with more, the coach picks.
       const only = teamToAutoOpen(list);

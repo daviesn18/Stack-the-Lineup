@@ -1,6 +1,6 @@
 // Merge 4: an invite opened before signing in waits until the coach is in.
 
-import { forgetInvite, inviteFromAccount, rememberInvite, takeInvite } from '../pendingInvite';
+import { forgetInvite, handOffInvite, inviteFromAccount, isHandedOff, rememberInvite, takeInvite } from '../pendingInvite';
 
 const token = 'ab12'.repeat(16);
 
@@ -41,4 +41,22 @@ test("an email sign-up's invite is read from the account", () => {
   expect(inviteFromAccount({ pending_invite: null })).toBeNull();
   expect(inviteFromAccount({ pending_invite: '' })).toBeNull();
   expect(inviteFromAccount(undefined)).toBeNull();
+});
+
+describe('the team list → /join handoff', () => {
+  test('only the token this browser handed off joins without a click, whatever its case', () => {
+    expect(isHandedOff('a'.repeat(64))).toBe(false);
+    handOffInvite('A'.repeat(64));
+    expect(isHandedOff('a'.repeat(64))).toBe(true);
+    expect(isHandedOff('b'.repeat(64))).toBe(false);
+    expect(isHandedOff(null)).toBe(false);
+  });
+
+  test('asking twice still says yes (React may render twice); forgetting clears it', () => {
+    handOffInvite('c'.repeat(64));
+    expect(isHandedOff('c'.repeat(64))).toBe(true);
+    expect(isHandedOff('c'.repeat(64))).toBe(true);
+    forgetInvite();
+    expect(isHandedOff('c'.repeat(64))).toBe(false);
+  });
 });

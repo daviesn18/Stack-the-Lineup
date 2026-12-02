@@ -15,7 +15,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 
 import { signal } from '@/data/analytics';
 import { useAuth } from '@/data/auth';
-import { forgetInvite, inviteFromAccount, METADATA_KEY, rememberInvite } from '@/data/pendingInvite';
+import { forgetInvite, inviteFromAccount, isHandedOff, METADATA_KEY, rememberInvite } from '@/data/pendingInvite';
 import { supabase } from '@/data/supabase';
 import { acceptInvite, inviteToken, previewInvite, ROLE_TEXT, type InvitePreview } from '@/data/sharing';
 
@@ -32,7 +32,7 @@ type Phase =
   | { kind: 'invalid' }
   | { kind: 'failed'; message: string };
 
-export function JoinPage({ token: raw, resume }: { token: string | undefined; resume?: boolean }) {
+export function JoinPage({ token: raw }: { token: string | undefined }) {
   const { session } = useAuth();
   const token = inviteToken(raw);
   // Signed out when the page opened: signing in here joins straight away.
@@ -54,7 +54,7 @@ export function JoinPage({ token: raw, resume }: { token: string | undefined; re
   return (
     <AppFrame width={560}>
       {token
-        ? <SignedIn token={token} defaultName={accountName(session.user.user_metadata)} auto={!!resume || signedOutHere} />
+        ? <SignedIn token={token} defaultName={accountName(session.user.user_metadata)} auto={isHandedOff(token) || signedOutHere} />
         : <Invalid />}
     </AppFrame>
   );
