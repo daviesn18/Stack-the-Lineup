@@ -224,6 +224,43 @@ describe('leaving, removing, stopping', () => {
     assert.equal(await count(s.owner, 'select 1 from public.teams where id = $1', [s.team]), 1, 'the team stays the owner\'s');
   });
 
+  test('a removed coach can\'t rejoin from the same link; a new link lets them back', async () => {
+    const t = await makeTeam();
+    const token = await invite(t.owner, t.team);
+    const gone = await createUser(db);
+    const other = await createUser(db);
+    assert.equal(await join(gone, token), t.team);
+    await asUser(db, t.owner, (d) => d.query('select public.remove_team_member($1, $2)', [t.team, gone]));
+
+    const preview = (u, tok) => asUser(db, u, async (d) => (await d.query('select * from public.team_invite_preview($1)', [tok])).rows);
+    assert.deepEqual(await preview(gone, token), [], 'no team behind the link for them');
+    assert.equal(await join(gone, token), null);
+    assert.equal(await count(gone, 'select 1 from public.teams where id = $1', [t.team]), 0);
+    const attempts = await db.query('select count(*)::int as n from public.team_invite_attempts where user_id = $1', [gone]);
+    assert.equal(attempts.rows[0].n, 0, 'a real token isn\'t counted as a guess');
+
+    assert.equal(await join(other, token), t.team, 'everyone else still joins');
+
+    const fresh = await invite(t.owner, t.team);
+    assert.equal(await join(gone, fresh), t.team, 'the owner made a new link');
+  });
+
+  test('leaving on your own isn\'t a removal', async () => {
+    const t = await makeTeam();
+    const token = await invite(t.owner, t.team);
+    const coach = await createUser(db);
+    await join(coach, token);
+    await asUser(db, coach, (d) => d.query('select public.leave_team($1)', [t.team]));
+    assert.equal(await join(coach, token), t.team);
+  });
+
+  test('nobody but the server touches removals', async () => {
+    const t = await makeTeam();
+    await assert.rejects(asUser(db, t.owner, (d) => d.query('select * from public.team_member_removals')), /permission denied/);
+    await assert.rejects(asUser(db, t.owner, (d) =>
+      d.query('select public.removed_under_invite($1, $1, $1)', [t.team])), /permission denied/);
+  });
+
   test("every coach sees who's on the team; a stranger sees no one", async () => {
     const s = await sharedTeam();
     for (const u of [s.owner, s.editor, s.viewer]) {

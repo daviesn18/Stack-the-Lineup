@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
-import { buildGames, calendarUrl, parseICal, parseOpponent } from '../functions/_shared/ical';
+import { buildGames, calendarUrl, parseICal, parseOpponent, publicHttpsUrl } from '../functions/_shared/ical';
 
 const LA = 'America/Los_Angeles';
 
@@ -79,6 +79,24 @@ describe('calendarUrl', () => {
     for (const bad of ['http://example.com/a.ics', 'https://localhost/a.ics', 'https://127.0.0.1/a.ics',
       'https://[::1]/a.ics', 'https://example.com:8443/a.ics', 'https://user:pw@example.com/a.ics', 'not a link', 'file:///etc/passwd']) {
       assert.equal(calendarUrl(bad).ok, false, bad);
+    }
+  });
+
+  test("only GameChanger's hosts, so the server can't be aimed elsewhere", () => {
+    for (const good of ['https://gc.com/a.ics', 'webcal://api.team-manager.gc.com/a.ics', 'https://API.GC.COM./a.ics']) {
+      assert.equal(calendarUrl(good).ok, true, good);
+    }
+    for (const bad of ['https://example.com/a.ics', 'https://evilgc.com/a.ics', 'https://gc.com.evil.example/a.ics',
+      'https://169.254.169.254.nip.io/latest/meta-data', 'https://calendar.google.com/calendar/ical/x/basic.ics']) {
+      const r = calendarUrl(bad);
+      assert.equal(r.ok, false, bad);
+    }
+  });
+
+  test('a redirect hop needs only a public https host (a CDN), never a private one', () => {
+    assert.equal(publicHttpsUrl('https://d1234.cloudfront.net/a.ics').ok, true);
+    for (const bad of ['http://d1234.cloudfront.net/a.ics', 'https://127.0.0.1/a.ics', 'https://metadata.internal/x']) {
+      assert.equal(publicHttpsUrl(bad).ok, false, bad);
     }
   });
 });

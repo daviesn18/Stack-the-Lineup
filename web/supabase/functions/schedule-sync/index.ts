@@ -17,7 +17,7 @@
 
 import { createClient } from 'npm:@supabase/supabase-js@2';
 
-import { buildGames, calendarUrl, parseICal } from '../_shared/ical.ts';
+import { buildGames, calendarUrl, parseICal, publicHttpsUrl } from '../_shared/ical.ts';
 
 const MAX_BYTES = 2_000_000;
 const MAX_REDIRECTS = 3;
@@ -55,14 +55,26 @@ Deno.serve(async (req) => {
   const { data: { user } } = await db.auth.getUser();
   if (!user) return json(401, { error: 'Sign in to sync your calendar.' });
 
-  // The link: the one pasted, or the team's stored one (readable by its coaches only).
-  let link = body.url;
-  if (!link) {
-    const { data, error } = await db.from('teams').select('calendar_subscription_url').eq('id', body.teamId).maybeSingle();
-    if (error || !data) return json(404, { error: 'Team not found' });
-    link = data.calendar_subscription_url ?? '';
-    if (!link) return json(400, { error: 'This team has no calendar link yet.' });
+  // Who may sync, checked before anything is fetched: a coach who can edit the
+  // team, and only the owner with a new link. merge_scheduled_games checks the
+  // same again when it writes; this stops a stranger (or an editor with a link
+  // of their own) from making the server fetch anything at all.
+  const { data: team, error: teamError } = await db.from('teams')
+    .select('owner_id, calendar_subscription_url').eq('id', body.teamId).maybeSingle();
+  if (teamError || !team) return json(404, { error: 'Team not found' });
+  const { data: canEdit, error: editError } = await db.rpc('can_edit_team', { t: body.teamId });
+  if (editError || canEdit !== true) return json(404, { error: 'Team not found' });
+  if (body.url && team.owner_id !== user.id) {
+    // An assistant may send the stored link back (as the merge allows), not a new one.
+    const pasted = calendarUrl(body.url);
+    if (!pasted.ok || pasted.url !== team.calendar_subscription_url) {
+      return json(403, { error: 'Only the head coach can change the calendar link.' });
+    }
   }
+
+  // The link: the one pasted, or the team's stored one.
+  const link = body.url || team.calendar_subscription_url || '';
+  if (!link) return json(400, { error: 'This team has no calendar link yet.' });
   const checked = calendarUrl(link);
   if (!checked.ok) return json(400, { error: checked.error });
 
@@ -117,7 +129,9 @@ async function fetchFeed(start: string): Promise<string> {
       const next = res.headers.get('location');
       await res.body?.cancel();
       if (!next) throw new Error(`redirect ${res.status} without location`);
-      const checked = calendarUrl(new URL(next, url).toString());
+      // The first hop was a GameChanger host (calendarUrl); a redirect may
+      // land on its CDN, so later hops need only be public https.
+      const checked = publicHttpsUrl(new URL(next, url).toString());
       if (!checked.ok) throw new Error('redirect to a disallowed host');
       url = checked.url;
       continue;

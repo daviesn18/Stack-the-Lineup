@@ -140,12 +140,35 @@ export function buildGames(events: ParsedEvent[], since: Date): ParsedEvent[] {
     .sort((a, b) => a.date.getTime() - b.date.getTime());
 }
 
+/** GameChanger's own hosts: gc.com and its subdomains (api.team-manager.gc.com today). */
+export const isGameChangerHost = (host: string) => {
+  const h = host.toLowerCase().replace(/\.$/, '');
+  return h === 'gc.com' || h.endsWith('.gc.com');
+};
+
+type UrlCheck = { ok: true; url: string } | { ok: false; error: string };
+
 /**
  * The link a coach pasted, as the https URL to fetch, or why it can't be used.
- * GameChanger hands out webcal:// links. Only public https hosts are fetched:
- * no IP literals, localhost, or other ports, since the server makes the request.
+ * GameChanger hands out webcal:// links, and only GameChanger's hosts are
+ * fetched: the server makes the request, so an open "fetch any link" would let
+ * any signed-in user aim it at hosts of their choosing, including names that
+ * resolve to private addresses (Dec 2026 security review).
  */
-export function calendarUrl(raw: string): { ok: true; url: string } | { ok: false; error: string } {
+export function calendarUrl(raw: string): UrlCheck {
+  const checked = publicHttpsUrl(raw);
+  if (checked.ok && !isGameChangerHost(new URL(checked.url).hostname)) {
+    return { ok: false, error: 'Only GameChanger calendar links can be synced. Copy the link from GameChanger and paste it here.' };
+  }
+  return checked;
+}
+
+/**
+ * A public https URL, or why not: no IP literals, localhost, other ports or
+ * credentials. Where a GameChanger feed may redirect (a CDN, say); the first
+ * hop must pass calendarUrl.
+ */
+export function publicHttpsUrl(raw: string): UrlCheck {
   const text = raw.trim().replace(/^webcals?:\/\//i, 'https://');
   let u: URL;
   try {

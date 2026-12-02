@@ -6,8 +6,8 @@
 //     account carries the token itself (user metadata `pending_invite`, see
 //     iOS PendingInvite), read by `inviteFromAccount`.
 //
-// Kept in localStorage (new tabs see it) for 30 days. The team list sends the
-// coach to /join?resume, which joins straight away.
+// Kept in localStorage (new tabs see it) for 30 days. The team list hands the
+// token to /join (handOffInvite), which joins straight away.
 
 const KEY = 'stl.pendingInvite';
 const LIFETIME_MS = 30 * 24 * 3600 * 1000;
@@ -35,7 +35,24 @@ export function takeInvite(now = Date.now()): string | null {
 }
 
 export function forgetInvite() {
+  handedOff = null;
   try { store()?.removeItem(KEY); } catch { /* nothing to clear */ }
+}
+
+// The team list → /join handoff. In memory, never in the URL: a link someone
+// sends (/join/<token>?resume=1 used to do it) must not join a signed-in coach
+// without a click (Dec 2026 security review). Only a token this browser saved
+// for itself, or its own account carries, gets here.
+let handedOff: string | null = null;
+
+/** Marks this browser's own waiting invite as the one the /join page may join without asking. */
+export function handOffInvite(token: string) {
+  handedOff = token.trim().toLowerCase();
+}
+
+/** True when `token` is the invite the team list just handed off. Doesn't clear it (React may ask twice). */
+export function isHandedOff(token: string | null): boolean {
+  return !!token && handedOff === token.trim().toLowerCase();
 }
 
 /** The token an email sign-up left on the account, if any. */
