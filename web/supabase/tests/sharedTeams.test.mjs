@@ -104,6 +104,96 @@ describe('access by role', () => {
   });
 });
 
+describe('permanent deletes and moving rows (20261203000000)', () => {
+  /** A shared team plus a template, an archived game with a pitch count, a lock and a scheduled game. */
+  async function fullTeam() {
+    const s = await sharedTeam();
+    const template = uuid(), log = uuid(), lock = uuid(), game = uuid();
+    await asUser(db, s.owner, async (d) => {
+      await d.query(`insert into public.lineup_templates (id, team_id, name) values ($1, $2, 'Base')`, [template, s.team]);
+      await d.query(`insert into public.template_locks (id, template_id, team_id, player_id, position, first_inning, last_inning)
+                     values ($1, $2, $3, $4, 'SS', 0, 1)`, [lock, template, s.team, s.player]);
+      await d.query(`insert into public.game_logs (id, team_id, game_date, innings_played) values ($1, $2, now(), 6)`, [log, s.team]);
+      await d.query(`insert into public.pitch_counts (game_log_id, team_id, player_id, pitches) values ($1, $2, $3, 40)`, [log, s.team, s.player]);
+      await d.query(`insert into public.scheduled_games (id, team_id, ical_uid, starts_at) values ($1, $2, 'gc-1', now())`, [game, s.team]);
+    });
+    return { ...s, template, log, lock, game };
+  }
+  const HISTORY = [['players', 'player'], ['lineups', 'lineup'], ['lineup_templates', 'template'], ['game_logs', 'log']];
+  const live = async (table, id) =>
+    (await db.query(`select 1 from public.${table} where id = $1`, [id])).rows.length;
+
+  test("an editor can't permanently delete players, lineups, templates or archived games", async () => {
+    const s = await fullTeam();
+    for (const [table, key] of HISTORY) {
+      const r = await asUser(db, s.editor, (d) => d.query(`delete from public.${table} where id = $1`, [s[key]]));
+      assert.equal(r.affectedRows ?? 0, 0, `${table}: nothing deleted`);
+      assert.equal(await live(table, s[key]), 1, `${table}: row still there`);
+    }
+    const pitches = await db.query('select count(*)::int as n from public.pitch_counts where game_log_id = $1', [s.log]);
+    assert.equal(pitches.rows[0].n, 1, 'the archived game keeps its pitch counts');
+  });
+
+  test('an editor still soft-deletes them, as both apps do', async () => {
+    const s = await fullTeam();
+    for (const [table, key] of HISTORY) {
+      await asUser(db, s.editor, (d) => d.query(`update public.${table} set deleted_at = now() where id = $1`, [s[key]]));
+      const r = await db.query(`select deleted_at from public.${table} where id = $1`, [s[key]]);
+      assert.ok(r.rows[0].deleted_at, `${table}: soft-deleted`);
+    }
+  });
+
+  test('an editor still hard-deletes the rows edits rebuild: cells, locks, scheduled games, pitch counts', async () => {
+    const s = await fullTeam();
+    await asUser(db, s.editor, (d) => d.query(`select public.save_innings($1, $2)`, [s.lineup, JSON.stringify({ 0: { [s.player]: 'SS' } })]));
+    await asUser(db, s.editor, (d) => d.query(`select public.save_innings($1, $2)`, [s.lineup, JSON.stringify({ 0: {} })]));
+    for (const [sql, id] of [['delete from public.template_locks where id = $1', s.lock],
+      ['delete from public.scheduled_games where id = $1', s.game]]) {
+      const r = await asUser(db, s.editor, (d) => d.query(sql, [id]));
+      assert.equal(r.affectedRows, 1, sql);
+    }
+    await asUser(db, s.editor, (d) => d.query(`select public.replace_pitch_counts($1, '{}')`, [s.log]));
+    const left = await db.query('select count(*)::int as n from public.pitch_counts where game_log_id = $1', [s.log]);
+    assert.equal(left.rows[0].n, 0);
+  });
+
+  test('the owner can still delete them, and deleting the team still takes everything', async () => {
+    const s = await fullTeam();
+    const r = await asUser(db, s.owner, (d) => d.query('delete from public.game_logs where id = $1', [s.log]));
+    assert.equal(r.affectedRows, 1);
+    await asUser(db, s.owner, (d) => d.query('delete from public.teams where id = $1', [s.team]));
+    for (const [table, key] of HISTORY) assert.equal(await live(table, s[key]), 0, `${table}: gone with the team`);
+  });
+
+  test("no one can move a row to another team, not even an owner into their own", async () => {
+    const s = await fullTeam();
+    const mine = uuid();
+    for (const u of [s.editor, s.owner]) {
+      await asUser(db, u, (d) => d.query(`insert into public.teams (id, name) values ($1, 'Mine') on conflict do nothing`, [u === s.owner ? mine : uuid()]));
+    }
+    const editorTeam = (await db.query('select id from public.teams where owner_id = $1', [s.editor])).rows[0].id;
+    await assert.rejects(asUser(db, s.editor, (d) =>
+      d.query('update public.game_logs set team_id = $2 where id = $1', [s.log, editorTeam])), /move to another team/);
+    await assert.rejects(asUser(db, s.owner, (d) =>
+      d.query('update public.players set team_id = $2 where id = $1', [s.player, mine])), /move to another team/);
+    await assert.rejects(asUser(db, s.editor, (d) =>
+      d.query('update public.scheduled_games set team_id = $2 where id = $1', [s.game, editorTeam])), /move to another team/);
+    // Upserts that resend the same team_id (as the iPhone sync does) are fine.
+    await asUser(db, s.editor, (d) => d.query(
+      `insert into public.players (id, team_id, first_name) values ($1, $2, 'Ava B') on conflict (id) do update set first_name = excluded.first_name, team_id = excluded.team_id`,
+      [s.player, s.team]));
+    assert.equal((await db.query('select first_name from public.players where id = $1', [s.player])).rows[0].first_name, 'Ava B');
+  });
+
+  test("a viewer can't delete or move anything", async () => {
+    const s = await fullTeam();
+    for (const sql of ['delete from public.template_locks where id = $1', 'delete from public.scheduled_games where id = $1']) {
+      const r = await asUser(db, s.viewer, (d) => d.query(sql, [sql.includes('locks') ? s.lock : s.game]));
+      assert.equal(r.affectedRows ?? 0, 0, sql);
+    }
+  });
+});
+
 describe('the invite link', () => {
   test('needs the owner, and the owner needs Pro', async () => {
     const t = await makeTeam();
