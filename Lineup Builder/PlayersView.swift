@@ -652,7 +652,7 @@ private struct AccountPromptCard: View {
                 VStack(alignment: .leading, spacing: 3) {
                     Text("Save your team to an account")
                         .font(.headline)
-                    Text("Back up your roster and game history, and plan lineups on iPhone, iPad and the web.")
+                    Text("Back up your roster and game history, and plan lineups on iPhone, iPad and app.stackthelineup.com.")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)

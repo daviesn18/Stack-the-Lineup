@@ -2,7 +2,7 @@ import SwiftUI
 import TipKit
 
 // MARK: - Welcome Cards (New-User First-Launch Flow)
-// Two short cards shown on first launch, ending in "Start the tour". The tour
+// Three short cards shown on first launch, ending in "Start the tour". The tour
 // itself is the anchored TipKit walkthrough in ContextualTips.swift — these
 // cards only set the frame. Skipping arms TourInSettingsTip so the coach still
 // learns where to find it. Ongoing reference help lives in the per-tab info
@@ -19,6 +19,9 @@ struct WelcomeCardsView: View {
         let tint: Color
         let title: String
         let body: String
+        /// A web address shown under the body, for the coach to type on a
+        /// computer. Display only: tapping it mid-onboarding would leave the app.
+        var webAddress: String? = nil
         let cta: String
     }
 
@@ -37,6 +40,15 @@ struct WelcomeCardsView: View {
             tint: Color.green.opacity(0.12),
             title: "Fair play, tracked for you.",
             body: "Set your league's rules once — fielding minimums, bench limits, pitching caps. The app flags a problem the moment you create one.",
+            cta: "Next"
+        ),
+        WelcomeCard(
+            icon: "laptopcomputer.and.iphone",
+            iconColor: .indigo,
+            tint: Color.indigo.opacity(0.12),
+            title: "Your teams, on every device.",
+            body: "Create a free account in Settings, then sign in on your computer to plan lineups on the web.",
+            webAddress: SupabaseConfig.webAppURL.host() ?? "app.stackthelineup.com",
             cta: "Start the tour"
         ),
     ]
@@ -97,7 +109,19 @@ struct WelcomeCardsView: View {
                         .multilineTextAlignment(.center)
                         .padding(.horizontal, 28)
                         .fixedSize(horizontal: false, vertical: true)
-                        .padding(.bottom, 24)
+                        .padding(.bottom, card.webAddress == nil ? 24 : 14)
+
+                    if let address = card.webAddress {
+                        Label(address, systemImage: "globe")
+                            .font(.callout.weight(.semibold))
+                            .foregroundStyle(card.iconColor)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 8)
+                            .background(card.tint, in: Capsule())
+                            .textSelection(.enabled)
+                            .accessibilityLabel("Web address: \(address)")
+                            .padding(.bottom, 24)
+                    }
 
                     // Dot progress
                     HStack(spacing: 6) {
@@ -227,7 +251,9 @@ enum AppPage: CaseIterable {
                 PageTip(icon: "figure.baseball", iconColor: .orange,
                         text: "Pitching Rules track weekly pitch limits and required rest by age. Enter counts when you archive, and eligibility shows up on the Positions tab."),
                 PageTip(icon: "person.2.wave.2", iconColor: .purple,
-                        text: "Assistant Coaches, inside Edit Team, sends a coach an invite link. They can build positions; you finalize.")
+                        text: "Assistant Coaches, inside Edit Team, sends a coach an invite link. They can build positions; you finalize."),
+                PageTip(icon: "laptopcomputer.and.iphone", iconColor: .indigo,
+                        text: "Create a free account in Settings › Account. Sign in with the same account at app.stackthelineup.com to plan on your computer. Teams you made before signing in move over from Edit Team › Move to My Account.")
             ]
 
         case .lineup:
