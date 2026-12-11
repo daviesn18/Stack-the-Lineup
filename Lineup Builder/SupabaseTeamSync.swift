@@ -62,6 +62,9 @@ nonisolated struct TeamSyncOutcome: Sendable {
     /// The pass reached the server, so `access` is complete (an offline pass
     /// leaves it empty, and that mustn't erase what the device knows).
     var accessFetched = false
+    /// New teams the server wouldn't create because their id is already a
+    /// team in an account this coach can't see. A move reports it (Merge 1).
+    var idTakenTeamIDs: Set<UUID> = []
     var status: AccountSyncStatus
 }
 
@@ -289,6 +292,7 @@ actor SupabaseTeamSync {
                         backup(team)
                         lastFailure = .failed(Self.friendly(error))
                     }
+                    if case SyncError.teamIDTaken = error { outcome.idTakenTeamIDs.insert(team.id) }
                     state.lastError = Self.friendly(error)
                     Log.sync.error("Push of team \(team.id, privacy: .public) failed: \(String(describing: error), privacy: .public)")
                     // The server may hold part of the push; the next pass
@@ -386,8 +390,12 @@ actor SupabaseTeamSync {
         let teamID = rows.teamID.uuidString
 
         if c.isNewTeam {
-            try await client.from("teams").insert(Payload.of(rows.team, omitting: ["current_lineup_id", "default_template_id"]),
-                                                  returning: .minimal).execute()
+            do {
+                try await client.from("teams").insert(Payload.of(rows.team, omitting: ["current_lineup_id", "default_template_id"]),
+                                                      returning: .minimal).execute()
+            } catch let pg as PostgrestError where Self.isTeamIDTaken(code: pg.code, message: pg.message) {
+                throw SyncError.teamIDTaken
+            }
         } else if let team = c.team {
             let updated: [IDOnly] = try await client.from("teams")
                 .update(Payload.of(team, omitting: ["id", "current_lineup_id", "default_template_id", "created_at"]))
@@ -568,7 +576,17 @@ actor SupabaseTeamSync {
 
     // MARK: - Errors
 
-    enum SyncError: Error { case refused }
+    enum SyncError: Error {
+        case refused
+        /// A new team's id is already a team this coach can't see: another
+        /// account's (team ids are global). Retrying can't fix it.
+        case teamIDTaken
+    }
+
+    /// Whether a failed teams insert means the id is already taken.
+    static func isTeamIDTaken(code: String?, message: String) -> Bool {
+        code == "23505" && message.contains("teams_pkey")
+    }
 
     enum Failure { case offline, auth, refused, rejected }
 
@@ -601,6 +619,7 @@ actor SupabaseTeamSync {
         case .auth: return "Sign in again to sync."
         case .refused: return "This team can't be changed from this account."
         case .rejected:
+            if case SyncError.teamIDTaken = error { return "This team is already in another Stack the Lineup account." }
             if let pg = error as? PostgrestError, let code = pg.code { return "The server didn't accept a change (\(code))." }
             return "The server didn't accept a change."
         }

@@ -135,6 +135,10 @@ nonisolated enum TeamMove {
         case missing
         case offline
         case failed(String)
+        /// The push was refused because the team's id is already a team in
+        /// another account (an earlier move or import under another sign-in).
+        /// Retrying here can't fix it; signing in to that account can.
+        case inAnotherAccount
 
         var reason: String {
             switch self {
@@ -143,6 +147,7 @@ nonisolated enum TeamMove {
             case .missing: return "missing"
             case .offline: return "offline"
             case .failed: return "failed"
+            case .inAnotherAccount: return "inAnotherAccount"
             }
         }
     }
@@ -165,6 +170,8 @@ nonisolated enum TeamMove {
             return "The connection dropped before the move finished. Your team is unchanged; try again when you're online."
         case .match:
             return ""
+        case .inAnotherAccount:
+            return "This team is already in another Stack the Lineup account, so it stays where it was. Sign in to that account to move it."
         case .mismatch, .missing, .failed:
             return "The move couldn't be confirmed, so your team stays where it was. Try again in a moment."
         }
