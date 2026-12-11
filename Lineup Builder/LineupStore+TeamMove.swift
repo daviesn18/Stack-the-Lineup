@@ -194,13 +194,17 @@ extension LineupStore {
 
         if record.phase == .uploading {
             // 4. Send it, then 5. read it back.
-            await syncAccountAndWait()
+            let outcome = await syncAccountAndWait()
             guard let team = teams.first(where: { $0.id == id }), accountTeamIDs.contains(id) else {
                 // Deleted while it was moving: the delete has its own path.
                 await sync.endMove(id)
                 return .failed("This team was deleted while it was moving.")
             }
-            let verify = await sync.verify(team)
+            // A refused insert because the id is another account's team: the
+            // read-back would only say "missing", and a retry hits the same wall.
+            let verify: TeamMove.Verify = outcome?.idTakenTeamIDs.contains(id) == true
+                ? .inAnotherAccount
+                : await sync.verify(team)
             switch TeamMove.next(after: verify) {
             case .rollBack:
                 rollBackMove(id, record: record)

@@ -50,10 +50,28 @@ final class TeamMoveRulesTests: XCTestCase {
 
     func testOnlyAMatchingReadBackGoesAhead() {
         XCTAssertEqual(TeamMove.next(after: .match), .markVerified)
-        for v: TeamMove.Verify in [.mismatch, .missing, .offline, .failed("x")] {
+        for v: TeamMove.Verify in [.mismatch, .missing, .offline, .failed("x"), .inAnotherAccount] {
             XCTAssertEqual(TeamMove.next(after: v), .rollBack, "\(v) must roll back")
             XCTAssertFalse(TeamMove.rollbackMessage(v).isEmpty)
         }
+    }
+
+    func testATeamInAnotherAccountSaysSoInsteadOfTryAgain() {
+        let message = TeamMove.rollbackMessage(.inAnotherAccount)
+        XCTAssertTrue(message.contains("another Stack the Lineup account"))
+        XCTAssertFalse(message.contains("Try again"))
+        XCTAssertEqual(TeamMove.Verify.inAnotherAccount.reason, "inAnotherAccount")
+    }
+
+    func testOnlyADuplicateTeamsPrimaryKeyMeansTheIDIsTaken() {
+        // The exact error from a staging move, Dec 2026.
+        XCTAssertTrue(SupabaseTeamSync.isTeamIDTaken(
+            code: "23505", message: "duplicate key value violates unique constraint \"teams_pkey\""))
+        XCTAssertFalse(SupabaseTeamSync.isTeamIDTaken(
+            code: "23505", message: "duplicate key value violates unique constraint \"players_pkey\""))
+        XCTAssertFalse(SupabaseTeamSync.isTeamIDTaken(
+            code: "42501", message: "new row violates row-level security policy for table \"teams\""))
+        XCTAssertFalse(SupabaseTeamSync.isTeamIDTaken(code: nil, message: "teams_pkey"))
     }
 
     func testFirstOfReturnsTheFallbackWithoutWaitingForTheSlowCall() async {
