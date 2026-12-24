@@ -3,8 +3,11 @@
 import type { Session } from '@supabase/supabase-js';
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 
+import { Platform } from 'react-native';
+
 import { setAnalyticsUser, signal } from './analytics';
-import { arrivedVia, supabase } from './supabase';
+import { erase, readList, writeList } from './phoneCopy';
+import { arrivedVia, storedSession, supabase } from './supabase';
 
 interface AuthState {
   /** undefined while the stored session is still loading. */
@@ -21,9 +24,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [mustSetPassword, setMustSetPassword] = useState(arrivedVia !== null);
 
   useEffect(() => {
-    supabase.auth.getSession().then(({ data }) => setSession(data.session));
+    // Offline, a sign-in older than an hour can't be renewed and reads as no
+    // session at all. The coach is still signed in: Android keeps them in until
+    // the server says otherwise (SIGNED_OUT).
+    const settle = async (next: Session | null) => {
+      const known = next ?? (Platform.OS === 'android' ? await storedSession() : null);
+      if (Platform.OS === 'android' && known) erase(known.user.id);   // nothing of an earlier coach's stays on the phone
+      setSession(known);
+    };
+    if (Platform.OS === 'android') void storedSession().then((s) => { if (s) setSession((now) => now ?? s); });
+    supabase.auth.getSession().then(({ data }) => (Platform.OS === 'web' ? setSession(data.session) : settle(data.session)));
     const { data } = supabase.auth.onAuthStateChange((event, next) => {
-      setSession(next);
+      if (Platform.OS === 'web' || next || event === 'SIGNED_OUT') setSession(next);
+      else void settle(next);
       if (event === 'PASSWORD_RECOVERY') setMustSetPassword(true);
       if (event === 'SIGNED_OUT') setMustSetPassword(false);
     });
@@ -42,6 +55,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
 export const useAuth = () => useContext(AuthContext);
 
+/** Signs this browser or phone out, taking the phone's copy of the teams with it. */
+export async function signOutHere(): Promise<void> {
+  if (Platform.OS === 'android') erase();
+  await supabase.auth.signOut({ scope: 'local' });
+}
+
 /**
  * Erases the signed-in coach's account and every team it owns (the
  * delete_account database function), then signs this browser out. Returns an
@@ -51,7 +70,7 @@ export async function deleteAccount(): Promise<string | null> {
   const { error } = await supabase.rpc('delete_account');
   if (error) return error.message;
   signal('account.deleted');   // web only; sent before the sign-out ends the session
-  await supabase.auth.signOut({ scope: 'local' });
+  await signOutHere();
   return null;
 }
 
@@ -67,8 +86,13 @@ export function useIsPro(): boolean | undefined {
   useEffect(() => {
     if (!userId) return;
     let live = true;
-    supabase.from('entitlements').select('is_pro, expires_at').maybeSingle().then(({ data }) => {
+    supabase.from('entitlements').select('is_pro, expires_at').maybeSingle().then(({ data, error }) => {
       if (!live) return;
+      if (Platform.OS === 'android') {
+        // Offline, the last answer stands (until the day it runs out).
+        if (error) data = readList<NonNullable<typeof data>>(userId, 'pro');
+        else writeList(userId, 'pro', data);
+      }
       const expired = data?.expires_at ? new Date(data.expires_at) < new Date() : false;
       setLoaded({ userId, isPro: !!data?.is_pro && !expired });
     });

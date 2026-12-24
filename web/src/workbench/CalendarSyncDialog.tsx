@@ -9,6 +9,7 @@ import { useTeam } from '@/data/teamStore';
 
 import { Dialog, Group } from './controls';
 import { plural } from './gameStatus';
+import { syncedMessage } from './season';
 import { PrimaryButton, SecondaryButton, SUB } from './Shell';
 import { useWorkbench } from './state';
 import { C } from './theme';
@@ -19,12 +20,6 @@ const STEPS = [
   'Tap Copy Calendar Link.',
   'Paste the link below.',
 ];
-
-export function syncedMessage(r: { added: number; updated: number }) {
-  if (!r.added && !r.updated) return 'Your schedule is up to date.';
-  const parts = [r.added && `${plural(r.added, 'new game')}`, r.updated && `${r.updated} updated`].filter(Boolean);
-  return `Schedule synced: ${parts.join(', ')}.`;
-}
 
 export function CalendarSyncDialog({ onClose }: { onClose(): void }) {
   const w = useWorkbench();

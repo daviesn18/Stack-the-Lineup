@@ -4,13 +4,9 @@
 
 import { HAIR, NumInput } from './controls';
 import { Icon } from './Icon';
+import { MAX_PITCHES, overLimit, type Counts } from './season';
 import { SUB } from './Shell';
 import { C } from './theme';
-
-/** The schema's limit (pitch_counts.pitches). */
-export const MAX_PITCHES = 200;
-
-export type Counts = Record<string, number | ''>;
 
 export interface Pitcher {
   id: string;
@@ -18,12 +14,6 @@ export interface Pitcher {
   /** Shown under the name in orange (e.g. no league age, so rest can't be tracked). */
   warning?: string;
 }
-
-/** Pitchers whose count is over the limit. */
-export const overLimit = (ids: string[], counts: Counts) => ids.filter((id) => Number(counts[id] || 0) > MAX_PITCHES);
-
-/** The counts to save: every listed pitcher, blank as 0. */
-export const countsToSave = (ids: string[], counts: Counts) => Object.fromEntries(ids.map((id) => [id, Number(counts[id] || 0)]));
 
 export function PitchCountList({ pitchers, addable, counts, onCounts, onRemove, onAdd, empty }: {
   pitchers: Pitcher[];

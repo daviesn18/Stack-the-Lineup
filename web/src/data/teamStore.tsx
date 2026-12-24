@@ -2,9 +2,11 @@
 // saved in the background, strictly in order (a queue), so quick grid edits
 // can't land out of sequence. If a save fails the team is reloaded from the
 // database and the error is shown: the screen never pretends a failed save
-// worked.
+// worked. The Android app instead keeps lineup changes on the phone until they
+// can be sent (lineupSync).
 
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { AppState, Platform } from 'react-native';
 
 import { activeFieldPositions } from '../core/fairPlay';
 import {
@@ -19,6 +21,10 @@ import { planOpenGame, type SavedGameLineup } from '../core/schedule';
 import { addGameLog, gameLogFrom, nextGameLineup, type ArchiveInput } from '../core/newGame';
 import { defaultTemplate, withDefaultTemplate } from '../core/templates';
 import { signal, takeTallies, teamOpened } from './analytics';
+import { useAuth } from './auth';
+import { hasUnsaved, LineupSync, type SyncStatus } from './lineupSync';
+import { copiedTeams, readTeam, writeTeam } from './phoneCopy';
+import { RequestError } from './requestError';
 import { readOpenLineup, rememberOpenLineup } from './openLineup';
 import { canChangeSettings, canEdit, isOwner, ownerDisplayName, resolveAccess, type MemberRow, type TeamAccess } from './sharing';
 import { supabase } from './supabase';
@@ -130,9 +136,9 @@ function toGameLog(r: Row): GameLog {
   };
 }
 
-async function must<T>(p: PromiseLike<{ data: T; error: { message: string } | null }>): Promise<T> {
-  const { data, error } = await p;
-  if (error) throw new Error(error.message);
+async function must<T>(p: PromiseLike<{ data: T; error: { message: string } | null; status?: number }>): Promise<T> {
+  const { data, error, status } = await p;
+  if (error) throw new RequestError(error.message, status);
   return data;
 }
 
@@ -326,7 +332,40 @@ interface TeamStore {
   /** Makes a template the one that fills every new game, or clears it with null (owner only). */
   setDefaultTemplate(id: string | null): void;
   reload(): Promise<void>;
+  /** Android: whether lineup changes are waiting on this phone, and why. Always settled on the web. */
+  sync: SyncStatus;
+  /** Android: the coach's answer when another coach changed the same things meanwhile. */
+  settleConflict(keep: 'mine' | 'theirs'): void;
 }
+
+const SETTLED: SyncStatus = { offline: false, unsaved: false, behind: false, conflicts: null };
+
+/** The syncs still finishing for each team, so two never run at once. */
+const finishing = new Map<string, Promise<void>>();
+
+/**
+ * Android: sends lineup changes left waiting on teams that aren't open. One
+ * that needs the coach to choose stays waiting until they open that team.
+ */
+export async function sendWaitingChanges(userId: string): Promise<void> {
+  for (const teamId of copiedTeams(userId)) {
+    const saved = readTeam<TeamData>(userId, teamId);
+    if (!saved || !hasUnsaved(saved) || finishing.has(teamId)) continue;
+    let data: TeamData | null = null;
+    const sync = new LineupSync<TeamData>({
+      ...syncDeps(userId, teamId), current: () => data, show: (d) => { data = d; }, status: () => {}, error: () => {},
+    });
+    const run = sync.start().then(() => sync.idle()).catch(() => {}).finally(() => { sync.stop(); finishing.delete(teamId); });
+    finishing.set(teamId, run);
+    await run;
+  }
+}
+
+const syncDeps = (userId: string, teamId: string) => ({
+  load: () => loadTeam(teamId), save: saveLineup, canEdit: (d: TeamData) => canEdit(d.access),
+  read: () => readTeam<TeamData>(userId, teamId),
+  write: (saved: { data: TeamData; base: TeamData['lineup'] }) => writeTeam(userId, teamId, saved),
+});
 
 export type CalendarSyncResult = { ok: true; added: number; updated: number } | { ok: false; error: string };
 
@@ -353,6 +392,11 @@ export function TeamProvider({ teamId, demo, children }: { teamId: string; demo?
   const [pending, setPending] = useState(0);
   const current = useRef<TeamData | null>(null);
   const queue = useRef<Promise<void>>(Promise.resolve());
+  const { session } = useAuth();
+  const userId = Platform.OS === 'android' ? session?.user.id : undefined;
+  // Android only; the web saves through `queue` below.
+  const phone = useRef<LineupSync<TeamData> | null>(null);
+  const [sync, setSync] = useState<SyncStatus>(SETTLED);
 
   const set = (next: TeamData) => {
     if (next.archivedNotice) setNotice(next.archivedNotice);
@@ -361,6 +405,12 @@ export function TeamProvider({ teamId, demo, children }: { teamId: string; demo?
   };
 
   const reload = useCallback(async () => {
+    if (phone.current && current.current) return phone.current.refresh();
+    if (phone.current) {
+      // Nothing on screen yet: the first load failed, and there was no copy on the phone.
+      try { phone.current.adopt(await loadTeam(teamId)); setLoadError(null); } catch (e) { setLoadError((e as Error).message); }
+      return;
+    }
     try { set(await loadTeam(teamId)); setLoadError(null); } catch (e) { setLoadError((e as Error).message); }
   }, [teamId]);
 
@@ -368,33 +418,66 @@ export function TeamProvider({ teamId, demo, children }: { teamId: string; demo?
   useEffect(() => {
     if (demo) { current.current = demo; return; }
     let live = true;
+    if (Platform.OS === 'android') {
+      if (!userId) return;
+      const id = teamId.toUpperCase();
+      const engine = new LineupSync<TeamData>({
+        ...syncDeps(userId, id),
+        current: () => current.current,
+        show: (d) => { if (live) set(d); else current.current = d; },
+        status: (s) => { if (live) setSync(s); },
+        error: (m) => { if (live) setSaveError(m); },
+      });
+      phone.current = engine;
+      const starting = (finishing.get(id) ?? Promise.resolve()).then(() => (live ? engine.start() : undefined));
+      starting.then(
+        () => { const d = current.current; if (live && d) { setLoadError(null); teamOpened(d.team.id, d.players.length); } },
+        (e: Error) => { if (live) setLoadError(e.message); },
+      );
+      const front = AppState.addEventListener('change', (s) => { if (s === 'active') engine.wake(); });
+      return () => {
+        live = false;
+        front.remove();
+        engine.stop();
+        phone.current = null;
+        const last = starting.catch(() => {}).then(() => engine.idle()).finally(() => { if (finishing.get(id) === last) finishing.delete(id); });
+        finishing.set(id, last);
+      };
+    }
     loadTeam(teamId).then(
       (d) => { if (live) { set(d); teamOpened(d.team.id, d.players.length); } },
       (e: Error) => { if (live) setLoadError(e.message); },
     );
     return () => { live = false; };
-  }, [teamId, demo]);
+  }, [teamId, demo, userId]);
 
   /** Runs `work` after every earlier save; on failure, reload and report. */
-  const enqueue = useCallback((work: () => Promise<void>) => {
-    if (demo) return;
+  const enqueue = useCallback((work: () => Promise<void>): Promise<void> | undefined => {
+    if (demo) return undefined;
     setPending((n) => n + 1);
+    if (phone.current) return phone.current.op(work).finally(() => setPending((n) => n - 1));
     queue.current = queue.current.then(work).catch(async (e: Error) => {
       setSaveError(`${e.message}. Your last change wasn't saved; the lineup has been reloaded.`);
       await reload();
     }).finally(() => setPending((n) => n - 1));
+    return queue.current;
   }, [reload, demo]);
 
   /**
    * Merge 4: refuses a change this coach's role doesn't allow, with a note
    * saying why, before it reaches the screen. The server refuses it too.
    */
-  const blocked = useCallback((now: TeamData, need: 'edit' | 'settings' | 'finalize') => {
+  const blocked = useCallback((now: TeamData, need: 'lineup' | 'edit' | 'settings' | 'finalize') => {
     const a = now.access;
-    const ok = need === 'edit' ? canEdit(a) : need === 'settings' ? canChangeSettings(a) : isOwner(a);
-    if (ok) return false;
+    const ok = need === 'edit' || need === 'lineup' ? canEdit(a) : need === 'settings' ? canChangeSettings(a) : isOwner(a);
+    if (ok) {
+      // Only lineup changes can wait on the phone.
+      if (need === 'lineup' || need === 'finalize' || !phone.current?.isBehind) return false;
+      setNotice("You're offline, or still catching up. Lineup changes are kept on this phone, but this one needs a connection.");
+      return true;
+    }
     const owner = ownerDisplayName(a);
-    setNotice(need === 'edit' ? `You can view this team. Only ${owner} and coaches who can make changes can edit it.`
+    setNotice(need === 'edit' || need === 'lineup' ? `You can view this team. Only ${owner} and coaches who can make changes can edit it.`
       : need === 'settings' ? `Only ${owner} can change team settings.`
         : `Only ${owner} can finalize the lineup.`);
     return true;
@@ -402,7 +485,7 @@ export function TeamProvider({ teamId, demo, children }: { teamId: string; demo?
 
   const editLineup = useCallback((edit: (l: Lineup) => Lineup) => {
     const now = current.current;
-    if (!now || blocked(now, 'edit')) return;
+    if (!now || blocked(now, 'lineup')) return;
     // Sitters in a full inning are stored as Bench, so BN and fair play count them.
     const next = { ...benchUnplaced(edit(now.lineup), now.players, now.team.fairPlayConfig), id: now.lineup.id };
     if (now.lineup.status !== 'finalized' && next.status === 'finalized' && blocked(now, 'finalize')) return;
@@ -413,7 +496,8 @@ export function TeamProvider({ teamId, demo, children }: { teamId: string; demo?
     } else if (now.lineup.status === 'finalized' && next.status !== 'finalized') {
       signal('lineup.reverted_to_draft', { trigger: 'edit' });
     }
-    enqueue(() => saveLineup(now.lineup, next));
+    if (phone.current) phone.current.edited();
+    else enqueue(() => saveLineup(now.lineup, next));
   }, [enqueue, blocked]);
 
   const addPlayer = useCallback((fields: Omit<Player, 'id'>) => {
@@ -598,18 +682,19 @@ export function TeamProvider({ teamId, demo, children }: { teamId: string; demo?
         }
         // This browser's own open game (Merge 3); other devices and coaches stay put.
         rememberOpenLineup(teamId, { lineupId: target, gameId });
-        set(await loadTeam(teamId));
+        const opened = await loadTeam(teamId);
+        if (phone.current) phone.current.adopt(opened); else set(opened);
       } finally {
         resolve();
       }
-    });
+    })?.then(resolve);   // Android can drop the work (the connection went first)
   }), [enqueue, demo, teamId, blocked]);
 
   const syncCalendar = useCallback(async (url?: string): Promise<CalendarSyncResult> => {
     const now = current.current;
     if (!now || demo) return { ok: false, error: 'Calendar sync is off in this preview.' };
     if (blocked(now, url === undefined ? 'edit' : 'settings')) return { ok: false, error: '' };
-    await queue.current;
+    await (phone.current?.idle() ?? queue.current);
     const today = new Date();
     today.setHours(0, 0, 0, 0);
     const { data: result, error } = await supabase.functions.invoke('schedule-sync', {
@@ -698,10 +783,11 @@ export function TeamProvider({ teamId, demo, children }: { teamId: string; demo?
   }, [enqueue, blocked]);
 
   const store: TeamStore = {
-    data, loadError, saveError, saving: pending > 0, dismissSaveError: () => setSaveError(null),
+    data, loadError, saveError, saving: pending > 0 || (sync.unsaved && !sync.offline && !sync.conflicts), dismissSaveError: () => setSaveError(null),
     notice, dismissNotice: () => setNotice(null),
     editLineup, addPlayer, updatePlayer, deletePlayer, updateTeam, startNewGame, updateGameLog, deleteGameLog, openScheduledGame,
     syncCalendar, unlinkCalendar, saveTemplate, deleteTemplate, setDefaultTemplate, reload,
+    sync, settleConflict: (keep) => phone.current?.settle(keep),
   };
   return <Ctx.Provider value={store}>{children}</Ctx.Provider>;
 }

@@ -12,10 +12,10 @@ import { useTeam } from '@/data/teamStore';
 import { CalendarSyncDialog } from './CalendarSyncDialog';
 
 import { GameModal } from './GameScreen';
-import { seasonTotals } from './HistoryScreen';
 import { Icon } from './Icon';
 import { LockedPanel, useGate } from './pro';
 import { gameStatus, gameTitle, gameWhen, plural } from './gameStatus';
+import { seasonTotals, STALE_MS } from './season';
 import { PageHeader, Pill, PrimaryButton, SUB, type PillKind } from './Shell';
 import { useWorkbench, type Step } from './state';
 import { badgeColor, C } from './theme';
@@ -188,8 +188,6 @@ function ScheduleCard({ pill }: { pill: [PillKind, string] }) {
     </section>
   );
 }
-
-const STALE_MS = 5 * 60 * 60 * 1000;
 
 const startOfDay = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
 

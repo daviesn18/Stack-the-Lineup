@@ -11,7 +11,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 
 import { buildRecap, issueSentence, pitchingSentence, recapSummary } from '@/core/gameRecap';
-import { displayName, type FieldPosition, type GameLog } from '@/core/model';
+import { type FieldPosition, type GameLog } from '@/core/model';
 import { lineupFromGameLog, templateNameForLog } from '@/core/templates';
 import { canEdit } from '@/data/sharing';
 import { signal } from '@/data/analytics';
@@ -20,7 +20,8 @@ import { useTeam } from '@/data/teamStore';
 import { Dialog, HeaderButton, Row } from './controls';
 import { Icon } from './Icon';
 import { LockBadge } from './pro';
-import { countsToSave, overLimit, PitchCountList, type Counts, type Pitcher } from './PitchCounts';
+import { PitchCountList, type Pitcher } from './PitchCounts';
+import { countsToSave, overLimit, peopleIn, pitchersToCount, type Counts, type Person } from './season';
 import { PageHeader, PrimaryButton, SecondaryButton, SUB } from './Shell';
 import { useWorkbench } from './state';
 import { SaveTemplateDialog, useSaveGate } from './Templates';
@@ -30,25 +31,9 @@ import { card } from './ui';
 export const gameTitle = (g: GameLog) => (g.opponent ? `vs ${g.opponent}` : 'Game');
 const shortDate = (d: Date) => d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
 
-interface Person { id: string; name: string; number: string }
-
-/**
- * Everyone in the game: names from the roster as it was that day, with the
- * live roster covering anyone the snapshot lacks (a player added since, or an
- * imported game with no snapshot).
- */
 function usePeople(log: GameLog) {
   const w = useWorkbench();
-  const find = (id: string): Person => {
-    const p = log.playerSnapshot.find((s) => s.id === id) ?? w.byId.get(id);
-    return p ? { id, name: displayName(p), number: p.number } : { id, name: 'Former player', number: '' };
-  };
-  const batting = log.battingOrder.map(find);
-  // The grid: batting order first, then anyone else on that day's roster or in the grid, by name.
-  const others = new Set([...log.playerSnapshot.map((s) => s.id), ...log.innings.flatMap((inn) => Object.keys(inn.assignments))]);
-  for (const id of log.battingOrder) others.delete(id);
-  const grid = [...batting, ...[...others].map(find).sort((a, b) => a.name.localeCompare(b.name))];
-  return { find, batting, grid };
+  return peopleIn(log, w.byId);
 }
 
 type Open = 'pitches' | 'notes' | 'delete' | 'template' | null;
@@ -245,15 +230,7 @@ function PitchCountsDialog({ log, onClose }: { log: GameLog; onClose(): void }) 
   const w = useWorkbench();
   const people = usePeople(log);
   // Existing counts, or else whoever pitched in the innings played (iOS RetroactivePitchCountSheet).
-  const [ids, setIds] = useState<string[]>(() => {
-    const recorded = Object.entries(log.pitchCounts).filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1]).map(([id]) => id);
-    if (recorded.length) return recorded;
-    const pitched: string[] = [];
-    for (const inn of log.innings.slice(0, log.inningsPlayed)) {
-      for (const [id, pos] of Object.entries(inn.assignments)) if (pos === 'P' && !pitched.includes(id)) pitched.push(id);
-    }
-    return pitched;
-  });
+  const [ids, setIds] = useState<string[]>(() => pitchersToCount(log));
   const [counts, setCounts] = useState<Counts>(() => ({ ...log.pitchCounts }));
   const tooMany = overLimit(ids, counts);
   const listed: Pitcher[] = ids.map((id) => ({ id, name: people.find(id).name }));

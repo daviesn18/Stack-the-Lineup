@@ -4,9 +4,10 @@
 
 import type { ReactNode } from 'react';
 import {
-  ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useColorScheme,
+  ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useColorScheme,
   type TextInputProps,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 const light = {
   ground: '#F2F2F7', surface: '#FFFFFF', ink: '#000000', muted: 'rgba(60,60,67,0.6)', line: '#E5E5EA',
@@ -23,11 +24,15 @@ export const usePalette = (): Palette => (useColorScheme() === 'dark' ? dark : l
 
 export function Page({ children, width = 720 }: { children: ReactNode; width?: number }) {
   const c = usePalette();
-  return (
-    <ScrollView style={{ flex: 1, backgroundColor: c.ground }} contentContainerStyle={styles.pageOuter}>
+  const inset = useSafeAreaInsets();   // zero in a desktop browser
+  const page = (
+    <ScrollView style={{ flex: 1, backgroundColor: c.ground }} keyboardShouldPersistTaps="handled"
+      contentContainerStyle={[styles.pageOuter, { paddingTop: 32 + inset.top, paddingBottom: 32 + inset.bottom }]}>
       <View style={[styles.pageInner, { maxWidth: width }]}>{children}</View>
     </ScrollView>
   );
+  if (Platform.OS === 'web') return page;
+  return <KeyboardAvoidingView behavior="padding" style={{ flex: 1, backgroundColor: c.ground }}>{page}</KeyboardAvoidingView>;
 }
 
 export function Loading() {

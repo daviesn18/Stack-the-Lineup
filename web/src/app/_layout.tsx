@@ -1,4 +1,5 @@
 import { Stack, usePathname } from 'expo-router';
+import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
 
 import { AuthProvider, useAuth } from '@/data/auth';
@@ -10,6 +11,7 @@ export default function RootLayout() {
   useEffect(registerPrintouts, []);
   return (
     <AuthProvider>
+      <StatusBar style="auto" />
       <Routes />
     </AuthProvider>
   );
@@ -45,6 +47,8 @@ function Routes() {
       </Stack.Protected>
       {/* Email links: open signed in or out; the page moves on once the link is used. */}
       <Stack.Screen name="auth/confirm" />
+      {/* Android: Apple and Google sign-in come back to the app here. */}
+      <Stack.Screen name="auth/callback" />
       {/* Invite links (Merge 4): signed out, the page signs the coach in first. */}
       <Stack.Screen name="join/[token]" />
       {/* Development-only preview on a made-up in-memory team (renders nothing in production). */}
