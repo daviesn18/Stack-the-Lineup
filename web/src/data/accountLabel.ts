@@ -6,7 +6,7 @@ const isAppleRelay = (email: string) => email.toLowerCase().endsWith('@privatere
 export function accountTitle(email: string | undefined, name: unknown): string {
   if (email && !isAppleRelay(email)) return email;
   if (typeof name === 'string' && name.trim()) return name.trim();
-  return email ? 'Apple Account' : 'Signed in';
+  return 'Apple Account';   // only Apple can leave out the email
 }
 
 const METHODS: Record<string, string> = { apple: 'Apple', google: 'Google', email: 'email' };
