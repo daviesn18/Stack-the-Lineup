@@ -24,10 +24,12 @@ import { Dismissible, proOnly } from './parts';
 import { Screen, Tool } from './Screen';
 import { Sheet } from './Sheet';
 import { inningState, pickerRows } from './spots';
-import { QuickSetSheet, SummaryIssues, useSummary, type Cell } from './SummaryGrid';
+import { pitchInfo } from './pitchers';
+import { PitcherSheet, usePitchRules, usePlace } from './Pitching';
+import { PickName, QuickSetSheet, SummaryIssues, useSummary, type Cell } from './SummaryGrid';
 import { SaveTemplateForm, SaveTemplateRow } from './Templates';
 
-type Open = { kind: 'spot'; pos: FieldPosition } | { kind: 'player'; id: string } | { kind: 'cell'; cell: Cell } | { kind: 'issues' } | { kind: 'template' } | null;
+type Open = { kind: 'spot'; pos: FieldPosition } | { kind: 'player'; id: string } | { kind: 'cell'; cell: Cell } | { kind: 'pitcher'; id: string } | { kind: 'issues' } | { kind: 'template' } | null;
 
 export function DefenseScreen({ editable, gateOf }: { editable: boolean; gateOf(f: ProFeature, ctx?: GateContext): GateState }) {
   const w = useWorkbench();
@@ -41,7 +43,7 @@ export function DefenseScreen({ editable, gateOf }: { editable: boolean; gateOf(
   const n = w.issues.length;
   const fill = gateOf('autofill');
   const grid = w.defView === 'grid';
-  const summary = useSummary({ editable, gateOf, onCell: (cell) => setOpen({ kind: 'cell', cell }) });
+  const summary = useSummary({ editable, gateOf, onCell: (cell) => setOpen({ kind: 'cell', cell }), onPitcher: (id) => setOpen({ kind: 'pitcher', id }) });
 
   return (
     <>
@@ -82,6 +84,7 @@ export function DefenseScreen({ editable, gateOf }: { editable: boolean; gateOf(
       {open?.kind === 'spot' && <SpotSheet pos={open.pos} showPreferences={gateOf('player_preferences') === 'open'} onClose={close} />}
       {open?.kind === 'player' && w.byId.has(open.id) && <PlayerSheet player={w.byId.get(open.id)!} onClose={close} />}
       {open?.kind === 'cell' && <QuickSetSheet cell={open.cell} showPreferences={gateOf('player_preferences') === 'open'} onClose={close} />}
+      {open?.kind === 'pitcher' && w.byId.has(open.id) && <PitcherSheet player={w.byId.get(open.id)!} onClose={close} />}
       {open?.kind === 'issues' && <IssuesSheet onClose={close} />}
     </Screen>
     {open?.kind === 'template' && <SaveTemplateForm source={w.lineup} onClose={close} />}
@@ -203,6 +206,7 @@ function Group({ title, tag, empty, players, editable, onPick }: {
 function SpotSheet({ pos, showPreferences, onClose }: { pos: FieldPosition; showPreferences: boolean; onClose(): void }) {
   const w = useWorkbench();
   const c = usePalette();
+  const place = usePlace();
   const holder = w.holder(w.inning, pos);
   const rows = pickerRows({ lineup: w.lineup, active: w.active, inning: w.inning, pos, showPreferences });
   return (
@@ -214,8 +218,8 @@ function SpotSheet({ pos, showPreferences, onClose }: { pos: FieldPosition; show
       )}
       {rows.filter((r) => r.player.id !== holder?.id).map(({ player: p, now, tier }) => (
         <Pressable key={p.id} accessibilityRole="button" style={({ pressed }) => [styles.row, { borderTopColor: c.line, borderTopWidth: StyleSheet.hairlineWidth, backgroundColor: pressed ? c.accentSoft : 'transparent' }]}
-          onPress={() => { onClose(); w.place(p.id, w.inning, pos, 'picker'); }}>
-          <Text numberOfLines={1} style={{ flex: 1, color: c.ink, fontSize: 16 }}>{p.firstName} {p.lastName}</Text>
+          onPress={() => { onClose(); place(p.id, [w.inning], pos, 'picker'); }}>
+          <PickName player={p} pos={pos} />
           {tier && <View style={[styles.tier, { backgroundColor: TIER_STYLE[tier].bg }]}><Text style={{ color: TIER_STYLE[tier].fg, fontSize: 12, fontWeight: '600' }}>{tier}</Text></View>}
           <View style={[styles.now, { backgroundColor: now && now !== 'Bench' ? badgeColor(now) : C.gray5 }]}>
             <Text style={{ color: now && now !== 'Bench' ? '#fff' : '#3C3C43', fontSize: 12, fontWeight: '700' }}>{now ?? '—'}</Text>
@@ -229,19 +233,23 @@ function SpotSheet({ pos, showPreferences, onClose }: { pos: FieldPosition; show
 function PlayerSheet({ player: p, onClose }: { player: Player; onClose(): void }) {
   const w = useWorkbench();
   const c = usePalette();
+  const place = usePlace();
+  const pitch = pitchInfo(p, usePitchRules());
   const absent = w.posOf(p.id, w.inning) === 'ABS';
-  const put = (pos: FieldPosition) => { onClose(); w.place(p.id, w.inning, pos, 'menu'); };
+  const put = (pos: FieldPosition) => { onClose(); place(p.id, [w.inning], pos, 'menu'); };
   return (
     <Sheet title={`${p.firstName} ${p.lastName}`.trim()} subtitle={`Inning ${w.inning + 1}: choose a position`} onClose={onClose}>
       <View style={styles.tiles}>
         {w.positions.map((pos) => {
           const holder = w.holder(w.inning, pos);
+          const rest = pos === 'P' && pitch?.blocked ? pitch.text : null;
           return (
             <Pressable key={pos} accessibilityRole="button" onPress={() => put(pos)}
-              accessibilityLabel={`${POSITION_NAMES[pos]}, ${holder ? `now ${holder.firstName}` : 'open'}`}
+              accessibilityLabel={`${POSITION_NAMES[pos]}, ${holder ? `now ${holder.firstName}` : 'open'}${rest ? `, ${rest}` : ''}`}
               style={({ pressed }) => [styles.tile, { backgroundColor: isInfield(pos) ? C.infieldTint : C.outfieldTint, opacity: pressed ? 0.6 : 1 }]}>
               <Text style={{ color: c.ink, fontSize: 16, fontWeight: '700' }}>{pos}</Text>
               <Text numberOfLines={1} style={{ color: holder ? c.muted : c.warn, fontSize: 12 }}>{holder ? w.nameOf(holder) : 'Open'}</Text>
+              {rest && <Text style={{ color: c.danger, fontSize: 12, fontWeight: '600', textAlign: 'center' }}>{rest}</Text>}
             </Pressable>
           );
         })}

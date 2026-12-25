@@ -8,7 +8,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { usePalette } from '@/ui/kit';
 import { Text } from '@/ui/text';
 
-export function Sheet({ title, subtitle, onClose, children }: { title: string; subtitle?: string; onClose(): void; children: ReactNode }) {
+export function Sheet({ title, subtitle, done = 'Cancel', onClose, children }: { title: string; subtitle?: string; /** The button's word, when leaving keeps what was done. */ done?: string; onClose(): void; children: ReactNode }) {
   const c = usePalette();
   const inset = useSafeAreaInsets();
   return (
@@ -22,7 +22,7 @@ export function Sheet({ title, subtitle, onClose, children }: { title: string; s
               {subtitle && <Text style={{ color: c.muted, fontSize: 14 }}>{subtitle}</Text>}
             </View>
             <Pressable onPress={onClose} accessibilityRole="button" hitSlop={12} style={styles.done}>
-              <Text style={{ color: c.accent, fontSize: 16, fontWeight: '600' }}>Cancel</Text>
+              <Text style={{ color: c.accent, fontSize: 16, fontWeight: '600' }}>{done}</Text>
             </Pressable>
           </View>
           <ScrollView contentContainerStyle={{ paddingBottom: 8 }}>{children}</ScrollView>
