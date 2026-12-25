@@ -33,6 +33,15 @@ export function supportMailto({ commit = BUILD_COMMIT, userAgent, host }: { comm
     `Site: ${host}`,
     `Browser: ${userAgent}`,
   ].join('\n');
-  const q = `subject=${encodeURIComponent('Stack the Lineup web support')}&body=${encodeURIComponent(body)}`;
-  return `mailto:${SUPPORT_EMAIL}?${q}`;
+  return mailto('Stack the Lineup web support', body);
 }
+
+/** The Android app's support email. */
+export function phoneSupportMailto({ version, android, model }: { version: string; android: string; model: string }): string {
+  return mailto('Stack the Lineup Android support', [
+    '', '', '— Please keep this so we can help —', `Android app ${version}`, `Android ${android}`, `Phone: ${model}`,
+  ].join('\n'));
+}
+
+const mailto = (subject: string, body: string) =>
+  `mailto:${SUPPORT_EMAIL}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;

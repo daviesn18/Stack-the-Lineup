@@ -1,6 +1,12 @@
-import { buildLabel, supportMailto } from '../support';
+import { buildLabel, phoneSupportMailto, supportMailto } from '../support';
 
 describe('support email', () => {
+  it('says which phone and version for the Android app', () => {
+    const url = phoneSupportMailto({ version: '1.0.0', android: '16', model: 'Pixel 9 & co' });
+    expect(decodeURIComponent(url.split('&body=')[1])).toContain('Android app 1.0.0\nAndroid 16\nPhone: Pixel 9 & co');
+    expect(url.split('&')).toHaveLength(2);
+  });
+
   it('labels CI and local builds', () => {
     expect(buildLabel('abc1234')).toBe('Web build abc1234');
     expect(buildLabel('')).toBe('Web development build');

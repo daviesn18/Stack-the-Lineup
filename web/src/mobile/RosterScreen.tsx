@@ -2,7 +2,7 @@
 // a GameChanger CSV.
 
 import * as DocumentPicker from 'expo-document-picker';
-import { ChevronDown, ChevronRight, ChevronUp, ClipboardList, FileDown, Search, UserPlus, Users } from 'lucide-react-native';
+import { ChevronDown, ChevronRight, ChevronUp, CircleUserRound, ClipboardList, FileDown, Search, UserPlus, Users } from 'lucide-react-native';
 import { useState } from 'react';
 import { useRouter } from 'expo-router';
 import { Pressable, StyleSheet, View } from 'react-native';
@@ -24,14 +24,15 @@ import { playerAvatar, TIER_STYLE } from '@/workbench/theme';
 import { CoachesForm } from './CoachesForm';
 import { Dismissible, Form, Line, Pill, Section, ToggleLine, useCanSave } from './parts';
 import { PlayerForm } from './PlayerForm';
-import { Screen } from './Screen';
+import { Screen, Tool } from './Screen';
+import { SettingsForm } from './Settings';
 import { Sheet } from './Sheet';
 import { TeamSettingsForm } from './TeamSettings';
 
 const byLastName = (a: Player, b: Player) =>
   a.lastName.localeCompare(b.lastName, undefined, { sensitivity: 'base' }) || a.firstName.localeCompare(b.firstName, undefined, { sensitivity: 'base' });
 
-type RosterOpen = 'import' | 'paste' | { csv: ImportedPlayer[] } | { player: string } | 'new' | 'settings' | null;
+type RosterOpen = 'import' | 'paste' | { csv: ImportedPlayer[] } | { player: string } | 'new' | 'settings' | 'account' | null;
 
 export function RosterScreen({ editable, gateOf }: { editable: boolean; gateOf(f: ProFeature): GateState }) {
   const [open, setOpen] = useState<RosterOpen>(null);
@@ -64,7 +65,7 @@ export function RosterScreen({ editable, gateOf }: { editable: boolean; gateOf(f
   // Forms sit outside the scroll view, or the first tap with the keyboard up is lost.
   return (
     <>
-    <Screen title="Players">
+    <Screen title="Players" tools={<Tool label="Account and settings" onPress={() => setOpen('account')}><CircleUserRound size={24} color={c.accent} /></Tool>}>
       <TeamCard gateOf={gateOf} onSettings={() => setOpen('settings')} />
       {editable && (
         <Section>
@@ -121,6 +122,7 @@ export function RosterScreen({ editable, gateOf }: { editable: boolean; gateOf(f
       {open && typeof open === 'object' && 'csv' in open && <CsvForm players={open.csv} onClose={close} />}
       {open === 'new' && <PlayerForm gateOf={gateOf} onClose={close} />}
       {editing && <PlayerForm key={editing.id} player={editing} gateOf={gateOf} onClose={close} />}
+      {open === 'account' && <SettingsForm onClose={close} />}
       {open === 'settings' && <TeamSettingsForm onClose={close} />}
     </>
   );

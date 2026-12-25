@@ -4,17 +4,18 @@
 import * as DocumentPicker from 'expo-document-picker';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
-import { Alert, BackHandler, Pressable, StyleSheet, View } from 'react-native';
+import { BackHandler, Pressable, StyleSheet, View } from 'react-native';
 
+import { accountTitle } from '@/data/accountLabel';
 import { signal } from '@/data/analytics';
-import { hasUnsaved } from '@/data/lineupSync';
 import { handOffInvite, inviteFromAccount, takeInvite } from '@/data/pendingInvite';
-import { copiedTeams, readList, readTeam, writeList } from '@/data/phoneCopy';
+import { readList, writeList } from '@/data/phoneCopy';
 import { sendWaitingChanges } from '@/data/teamStore';
 import { plainError } from '@/mobile/connection';
+import { SettingsForm } from '@/mobile/Settings';
 import { DEFAULT_INNING_COUNT } from '@/core/model';
 
-import { signOutHere, useAuth, useIsPro } from '@/data/auth';
+import { useAuth, useIsPro } from '@/data/auth';
 import { teamToAutoOpen } from '@/data/landing';
 import { createTeam, importTeam, listTeams, previewImport, type ImportPreview, type TeamSummary } from '@/data/teams';
 import { Body, Button, Card, Field, Loading, Notice, Page, Title, usePalette } from '@/ui/kit';
@@ -29,6 +30,7 @@ export function TeamsPage() {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [creating, setCreating] = useState(false);
+  const [settings, setSettings] = useState(false);
 
   // An invite opened before signing in, or left on the account by an email sign-up. Read once.
   const [invite] = useState(() => takeInvite() ?? inviteFromAccount(session?.user.user_metadata));
@@ -110,21 +112,12 @@ export function TeamsPage() {
       <Button title="New team" onPress={() => setCreating(true)} />
       <Button title="Import a team file" kind="secondary" onPress={() => router.push('/import')} />
       <View style={styles.account}>
-        <Text style={{ color: c.muted, textAlign: 'center' }}>Signed in as {session?.user.email}</Text>
-        <Button title="Sign out" kind="secondary" onPress={() => signOut(session?.user.id)} />
+        <Text style={{ color: c.muted, textAlign: 'center' }}>Signed in as {accountTitle(session?.user.email, session?.user.user_metadata?.full_name)}</Text>
+        <Button title="Account and settings" kind="secondary" onPress={() => setSettings(true)} />
       </View>
+      {settings && <SettingsForm onClose={() => setSettings(false)} />}
     </Page>
   );
-}
-
-/** Signing out erases the phone's copy, so say so first when it holds changes nobody else has. */
-function signOut(userId: string | undefined) {
-  const waiting = userId ? copiedTeams(userId).map((id) => readTeam(userId, id)).filter((s) => s && hasUnsaved(s)).length : 0;
-  if (!waiting) { void signOutHere(); return; }
-  Alert.alert('Lineup changes not sent yet', "This phone has lineup changes that haven't been saved to your account. Signing out loses them. Connect first to keep them.", [
-    { text: 'Stay signed in', style: 'cancel' },
-    { text: 'Sign out anyway', style: 'destructive', onPress: () => void signOutHere() },
-  ]);
 }
 
 const COLORS: [hex: string, name: string][] = [
