@@ -40,6 +40,13 @@ nonisolated enum AccountPro {
         cached(defaults: defaults)?.grantsPro(at: now) ?? false
     }
 
+    /// Whether the account's Pro has an end date, which a subscription does and
+    /// a lifetime purchase or a hand grant doesn't.
+    static func cachedIsSubscription(now: Date = .now, defaults: UserDefaults = .standard) -> Bool {
+        guard let snapshot = cached(defaults: defaults) else { return false }
+        return snapshot.expiresAt != nil && snapshot.grantsPro(at: now)
+    }
+
     static func cached(defaults: UserDefaults = .standard) -> Snapshot? {
         guard let data = defaults.data(forKey: key) else { return nil }
         return try? JSONDecoder().decode(Snapshot.self, from: data)

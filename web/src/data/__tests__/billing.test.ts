@@ -1,4 +1,4 @@
-import { billingFor, periodWords, proFromRow, readAccountPro, subscriptionWords } from '../billing';
+import { billingFor, keepsCharging, periodWords, proFromRow, readAccountPro, subscriptionWords } from '../billing';
 
 jest.mock('../supabase', () => ({ supabase: {} }));
 
@@ -88,4 +88,13 @@ describe('readAccountPro', () => {
     expect(await readAccountPro()).toBeNull();
     expect(supabase.from).toHaveBeenCalledTimes(1);
   });
+});
+
+test('which subscriptions go on charging after the account is deleted', () => {
+  expect(keepsCharging({ kind: 'web', renewsOrEnds: null, manageUrl: null })).toBe(true);
+  expect(keepsCharging({ kind: 'app_store', lifetime: false, manageUrl: null })).toBe(true);
+  expect(keepsCharging({ kind: 'other', manageUrl: null })).toBe(true);
+  expect(keepsCharging({ kind: 'app_store', lifetime: true, manageUrl: null })).toBe(false);
+  expect(keepsCharging({ kind: 'granted' })).toBe(false);
+  expect(keepsCharging({ kind: 'free' })).toBe(false);
 });

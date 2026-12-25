@@ -26,6 +26,22 @@ final class AccountProTests: XCTestCase {
         super.tearDown()
     }
 
+    func testOnlyProWithAnEndDateIsASubscription() {
+        XCTAssertFalse(AccountPro.cachedIsSubscription(now: now, defaults: defaults))
+        AccountPro.save(snapshot(expiresIn: 86_400), defaults: defaults)
+        XCTAssertTrue(AccountPro.cachedIsSubscription(now: now, defaults: defaults))
+        AccountPro.save(snapshot(expiresIn: nil), defaults: defaults)
+        XCTAssertFalse(AccountPro.cachedIsSubscription(now: now, defaults: defaults), "lifetime")
+        AccountPro.save(snapshot(expiresIn: -60), defaults: defaults)
+        XCTAssertFalse(AccountPro.cachedIsSubscription(now: now, defaults: defaults), "lapsed")
+    }
+
+    func testDeleteAccountWarnsOnlySubscribers() {
+        XCTAssertTrue(DeleteAccountText.message(usesApple: false, hasSubscription: true).contains("doesn't cancel your Pro"))
+        XCTAssertFalse(DeleteAccountText.message(usesApple: true, hasSubscription: false).contains("Pro"))
+        XCTAssertTrue(DeleteAccountText.message(usesApple: true, hasSubscription: false).contains("Apple will ask"))
+    }
+
     private func snapshot(isPro: Bool = true, expiresIn seconds: TimeInterval?) -> AccountPro.Snapshot {
         AccountPro.Snapshot(userID: coach, isPro: isPro,
                             expiresAt: seconds.map { now.addingTimeInterval($0) }, store: isPro ? "stripe" : nil)

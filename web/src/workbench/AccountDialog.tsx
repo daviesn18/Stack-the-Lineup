@@ -6,8 +6,9 @@
 
 import { useEffect, useState, type ReactNode } from 'react';
 
-import { deleteAccount, useAuth } from '@/data/auth';
-import { billingFor, readAccountPro, subscriptionWords, type AccountPro } from '@/data/billing';
+import { useAuth } from '@/data/auth';
+import { billingFor, keepsCharging, readAccountPro, subscriptionWords, type AccountPro } from '@/data/billing';
+import { startDelete, usesApple } from '@/data/deleteAccount';
 import { buildLabel, openSupportEmail, SUPPORT_EMAIL } from '@/data/support';
 
 import { Dialog, Group, HeaderButton, Row, TextInput } from './controls';
@@ -19,12 +20,24 @@ export function AccountDialog({ onClose }: { onClose(): void }) {
   const { session } = useAuth();
   const [confirming, setConfirming] = useState(false);
   const email = session?.user.email ?? '';
+  const [pro, setPro] = useState<AccountPro | null | 'loading'>('loading');
+  useEffect(() => {
+    let live = true;
+    void readAccountPro().then((p) => { if (live) setPro(p); }, () => { if (live) setPro(null); });
+    return () => { live = false; };
+  }, []);
+  const subscribed = !!pro && pro !== 'loading' && keepsCharging(billingFor(pro));
 
   if (confirming) {
     return (
       <ConfirmDelete title="Delete your account?" action="Delete account" onClose={() => setConfirming(false)}
         // On success the session ends and the app returns to sign-in, closing this.
-        run={deleteAccount}>
+        // With Sign in with Apple, the page leaves for Apple first (FinishDelete finishes it).
+        run={async () => (session ? startDelete(session.user) : 'Sign in again first.')}
+        notes={<>
+          {subscribed && <Warning>Deleting your account doesn&apos;t cancel your Pro subscription. Cancel it first, where you subscribed, or you&apos;ll keep being charged.</Warning>}
+          {usesApple(session?.user) && <p style={{ margin: '0 4px', fontSize: 14, lineHeight: 1.5 }}>Apple will ask you to confirm.</p>}
+        </>}>
         This erases your sign-in ({email}) and every team you have on the web, with their rosters, lineups and game
         history. Teams in the iPhone app are not affected. This can&apos;t be undone.
       </ConfirmDelete>
@@ -37,7 +50,7 @@ export function AccountDialog({ onClose }: { onClose(): void }) {
       <Group label="Signed in as">
         <Row label={email || 'Unknown'} help="To change your password, sign out and choose Forgot password.">{null}</Row>
       </Group>
-      <Subscription />
+      <Subscription pro={pro} />
       <Group label="Support">
         <Row label="Email support" help={`${SUPPORT_EMAIL} · ${buildLabel()}`}>
           <HeaderButton onClick={openSupportEmail}>Email us</HeaderButton>
@@ -57,8 +70,8 @@ export function AccountDialog({ onClose }: { onClose(): void }) {
  * an error message to show, or null when it worked (the caller then navigates
  * away or the app does).
  */
-export function ConfirmDelete({ title, action, children, run, onClose }: {
-  title: string; action: string; children: ReactNode; run(): Promise<string | null>; onClose(): void;
+export function ConfirmDelete({ title, action, children, notes, run, onClose }: {
+  title: string; action: string; children: ReactNode; notes?: ReactNode; run(): Promise<string | null>; onClose(): void;
 }) {
   const [typed, setTyped] = useState('');
   const [busy, setBusy] = useState(false);
@@ -80,6 +93,7 @@ export function ConfirmDelete({ title, action, children, run, onClose }: {
       </span>}>
       <form onSubmit={(e) => { e.preventDefault(); void go(); }} style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
         <p style={{ margin: '0 4px', fontSize: 14, lineHeight: 1.5 }}>{children}</p>
+        {notes}
         <Group label="Confirm">
           <Row label="Type DELETE to confirm"><TextInput value={typed} onChange={setTyped} placeholder="DELETE" label="Type DELETE to confirm" autoFocus width={160} /></Row>
         </Group>
@@ -95,14 +109,17 @@ export function ConfirmDelete({ title, action, children, run, onClose }: {
   );
 }
 
-function Subscription() {
+function Warning({ children }: { children: ReactNode }) {
+  return (
+    <div role="note" style={{ display: 'flex', gap: 8, alignItems: 'flex-start', padding: '10px 12px', borderRadius: 8, background: 'rgba(255,149,0,0.12)', fontSize: 14, lineHeight: 1.5 }}>
+      <Icon name="exclamationmark.triangle.fill" size={15} color={C.orange} style={{ marginTop: 3 }} />
+      <span>{children}</span>
+    </div>
+  );
+}
+
+function Subscription({ pro }: { pro: AccountPro | null | 'loading' }) {
   const ask = useProAsk();
-  const [pro, setPro] = useState<AccountPro | null | 'loading'>('loading');
-  useEffect(() => {
-    let live = true;
-    void readAccountPro().then((p) => { if (live) setPro(p); });
-    return () => { live = false; };
-  }, []);
   if (pro === 'loading') return null;
   if (pro === null) {
     return <Group label="Subscription"><Row label="Couldn't load your subscription" help="Check your connection and open Account again.">{null}</Row></Group>;
