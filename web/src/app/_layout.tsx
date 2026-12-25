@@ -5,12 +5,14 @@ import { AuthProvider, useAuth } from '@/data/auth';
 import { markLanded, resetLanding } from '@/data/landing';
 import { registerPrintouts } from '@/print/openPdf';
 import { Loading } from '@/ui/kit';
+import { FinishDelete } from '@/workbench/FinishDelete';
 
 export default function RootLayout() {
   useEffect(registerPrintouts, []);
   return (
     <AuthProvider>
       <Routes />
+      <FinishDelete />
     </AuthProvider>
   );
 }

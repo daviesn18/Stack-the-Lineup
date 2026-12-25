@@ -175,6 +175,17 @@ class PurchaseManager: ObservableObject {
         return granting || accountPro
     }
 
+    /// Whether Pro is a subscription that goes on charging, from the App Store
+    /// or the web: what Delete Account warns about. The one-time unlock and Pro
+    /// granted for good have nothing to cancel.
+    nonisolated static func hasSubscriptionNow() async -> Bool {
+        if AccountPro.cachedIsSubscription() { return true }
+        for await result in Transaction.currentEntitlements {
+            if case .verified(let tx) = result, tx.productID == subscriptionProductID { return true }
+        }
+        return false
+    }
+
     #if DEBUG
     /// Test-only Pro override, set by the DEBUG `SetProForTestingIntent` and
     /// cleared by `ResetTestDataIntent`. nil = use real StoreKit entitlements. Lets
