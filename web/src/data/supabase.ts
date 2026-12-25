@@ -86,6 +86,22 @@ export const supabase = createClient(url, key, {
   },
 });
 
+/** A second, forgetful client: signs in to check who someone is without touching the app's own session. */
+export function checkingClient() {
+  const kept = new Map<string, string>();
+  return createClient(url!, key!, {
+    global: { fetch: patientFetch },
+    auth: {
+      storage: {
+        getItem: (k) => kept.get(k) ?? null,
+        setItem: (k, v) => { kept.set(k, v); },
+        removeItem: (k) => { kept.delete(k); },
+      },
+      storageKey: 'stl-checking', autoRefreshToken: false, persistSession: true, detectSessionInUrl: false, flowType: 'pkce',
+    },
+  });
+}
+
 // A backgrounded phone app can't count on timers: refresh the session while in
 // front, and stop while away. Browsers handle this inside supabase-js.
 if (Platform.OS === 'android') {

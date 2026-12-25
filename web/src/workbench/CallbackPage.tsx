@@ -4,7 +4,7 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
 
-import { finishOAuth } from '@/data/oauth';
+import { finishOAuth, isConfirming } from '@/data/oauth';
 import { Button, Loading, Notice, Page, Title } from '@/ui/kit';
 
 import { oauthMessage } from './oauthMessage';
@@ -15,6 +15,11 @@ export function CallbackPage() {
   const [failed, setFailed] = useState<string | null>(null);
 
   useEffect(() => {
+    // Apple confirming a deletion: Settings, underneath, is waiting for it.
+    if (isConfirming()) {
+      if (router.canGoBack()) router.back(); else router.replace('/');
+      return;
+    }
     let live = true;
     void finishOAuth({
       code: code ?? null,

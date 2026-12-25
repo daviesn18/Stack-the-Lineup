@@ -2,14 +2,17 @@
 // Sign out and Delete account), Pro, help, and about. Opens from the team list
 // and the Players tab.
 
+import type { User } from '@supabase/supabase-js';
 import Constants from 'expo-constants';
 import { ChevronRight, CircleUserRound, Star } from 'lucide-react-native';
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, Linking, Platform, View } from 'react-native';
 
 import { accountTitle, signInMethods } from '@/data/accountLabel';
-import { deleteAccount, signOutHere, useAuth } from '@/data/auth';
-import { billingFor, readAccountPro, subscriptionWords, type AccountPro } from '@/data/billing';
+import { signOutHere, useAuth } from '@/data/auth';
+import { billingFor, keepsCharging, readAccountPro, subscriptionWords, type AccountPro } from '@/data/billing';
+import { usesApple } from '@/data/deleteAccount';
+import { deleteOnPhone } from '@/data/deleteOnPhone';
 import { hasUnsaved } from '@/data/lineupSync';
 import { copiedTeams, readTeam } from '@/data/phoneCopy';
 import { phoneSupportMailto, SUPPORT_EMAIL } from '@/data/support';
@@ -100,12 +103,12 @@ export function SettingsForm({ onClose }: { onClose(): void }) {
         </Section>
       </Form>
       {open === 'tips' && <QuickTipsForm onClose={close} />}
-      {open === 'delete' && <DeleteAccountForm who={accountTitle(user?.email, user?.user_metadata?.full_name)} subscribed={!!billing && (billing.kind === 'web' || billing.kind === 'other' || (billing.kind === 'app_store' && !billing.lifetime))} onClose={close} />}
+      {open === 'delete' && user && <DeleteAccountForm user={user} who={accountTitle(user?.email, user?.user_metadata?.full_name)} subscribed={!!billing && keepsCharging(billing)} onClose={close} />}
     </>
   );
 }
 
-function DeleteAccountForm({ who, subscribed, onClose }: { who: string; subscribed: boolean; onClose(): void }) {
+function DeleteAccountForm({ user, who, subscribed, onClose }: { user: User; who: string; subscribed: boolean; onClose(): void }) {
   const [typed, setTyped] = useState('');
   const [busy, run] = useBusy();
   const [error, setError] = useState<string | null>(null);
@@ -114,7 +117,7 @@ function DeleteAccountForm({ who, subscribed, onClose }: { who: string; subscrib
   const go = () => run(async () => {
     setError(null);
     try {
-      const failed = await deleteAccount();
+      const failed = await deleteOnPhone(user);
       if (failed) setError(plainError(failed));
     } catch (e) {
       setError(plainError((e as Error).message));
@@ -125,6 +128,7 @@ function DeleteAccountForm({ who, subscribed, onClose }: { who: string; subscrib
       <Body>This erases your sign-in ({who}) and every team you own in this account, with their rosters, lineups and game history, on every device. This can&apos;t be undone.</Body>
       <Body>Assistants lose the teams you shared with them. Teams other coaches shared with you stay with them.</Body>
       {subscribed && <Notice kind="warn">Deleting your account doesn&apos;t cancel your Pro subscription. Cancel it first, where you subscribed, or you&apos;ll keep being charged.</Notice>}
+      {usesApple(user) && <Body>Apple will ask you to confirm.</Body>}
       <Field label="Type DELETE to confirm" value={typed} onChangeText={setTyped} placeholder="DELETE" autoCapitalize="characters" autoCorrect={false} editable={!busy} />
       {error && <Notice kind="error">Couldn&apos;t delete your account. {error}</Notice>}
       <Button title="Delete account" kind="danger" onPress={go} busy={busy} disabled={!ready} />

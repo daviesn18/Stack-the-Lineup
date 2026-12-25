@@ -7,6 +7,7 @@ import { markLanded, resetLanding } from '@/data/landing';
 import { usePush } from '@/data/push';
 import { registerPrintouts } from '@/print/openPdf';
 import { Loading } from '@/ui/kit';
+import { FinishDelete } from '@/workbench/FinishDelete';
 
 export default function RootLayout() {
   useEffect(registerPrintouts, []);
@@ -14,6 +15,7 @@ export default function RootLayout() {
     <AuthProvider>
       <StatusBar style="auto" />
       <Routes />
+      <FinishDelete />
     </AuthProvider>
   );
 }
