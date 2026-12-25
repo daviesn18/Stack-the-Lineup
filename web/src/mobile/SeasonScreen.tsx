@@ -1,9 +1,9 @@
-// Android: the Season tab. Totals by player, the archived games, and position
-// coverage; and one archived game in full.
+// Android: the History tab. Totals by player, the archived games, and the team's
+// position coverage and bench innings; and one archived game in full.
 
 import { ChevronRight, CircleCheck, Info, TriangleAlert } from 'lucide-react-native';
 import { useMemo, useState } from 'react';
-import { Alert, Pressable, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
+import { Alert, Pressable, ScrollView, Share, StyleSheet, View } from 'react-native';
 
 import { buildRecap, issueSentence, pitchingSentence, recapSummary } from '@/core/gameRecap';
 import { shortName } from '@/core/lineupOps';
@@ -11,6 +11,7 @@ import type { FieldPosition, GameLog } from '@/core/model';
 import { signal } from '@/data/analytics';
 import { useTeam } from '@/data/teamStore';
 import { Notice, usePalette } from '@/ui/kit';
+import { Text } from '@/ui/text';
 import { plural } from '@/workbench/gameStatus';
 import type { GateState, ProFeature } from '@/workbench/proGate';
 import { peopleIn, seasonTotals } from '@/workbench/season';
@@ -18,9 +19,10 @@ import { useWorkbench, type HistView } from '@/workbench/state';
 import { badgeColor, C } from '@/workbench/theme';
 
 import { NotesForm, PitchCountsForm } from './GameForms';
-import { Line, Section, Segmented, styles as shared, useCanSave } from './parts';
+import { Line, Section, Segmented, useCanSave } from './parts';
+import { Screen } from './Screen';
 
-const VIEWS: [HistView, string][] = [['games', 'Games'], ['players', 'Players'], ['team', 'Positions']];
+const VIEWS: [HistView, string][] = [['players', 'Players'], ['games', 'Games'], ['team', 'Team']];
 const logTitle = (g: GameLog) => (g.opponent ? `vs ${g.opponent}` : 'Game');
 const shortDate = (d: Date) => d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
 type Totals = ReturnType<typeof seasonTotals>;
@@ -33,19 +35,18 @@ export function SeasonScreen({ gateOf }: { gateOf(f: ProFeature): GateState }) {
   if (gate === 'pending') return null;
   if (gate === 'locked') {
     return (
-      <View style={shared.body}>
+      <Screen title="History">
         <Notice>{`Season history is part of Pro. ${n ? `You have ${plural(n, 'archived game')}, and ${n === 1 ? "it's" : "they're"} kept.` : 'Archiving a game is free, and every game you archive is kept.'}`}</Notice>
-      </View>
+      </Screen>
     );
   }
-  if (n === 0) return <View style={shared.body}><Notice>No archived games yet. After a game, start a new one from the Games tab and choose to archive the last.</Notice></View>;
+  if (n === 0) return <Screen title="History"><Notice>No archived games yet. After a game, start a new one from the Lineup tab and choose to archive the last.</Notice></Screen>;
   return (
-    <ScrollView contentContainerStyle={shared.body}>
-      <Segmented label="Season" value={w.histView} options={VIEWS} onChange={w.setHistView} />
+    <Screen title="History" pinned={<Segmented label="History" value={w.histView} options={VIEWS} onChange={w.setHistView} />}>
       {w.histView === 'games' && <Games />}
       {w.histView === 'players' && <Players totals={totals} />}
       {w.histView === 'team' && <Coverage totals={totals} />}
-    </ScrollView>
+    </Screen>
   );
 }
 
@@ -98,30 +99,55 @@ function Players({ totals }: { totals: Totals }) {
   );
 }
 
-/** Which positions each player has had this season. */
+/** Which positions each player has had this season, and how often each sat. */
 function Coverage({ totals }: { totals: Totals }) {
   const w = useWorkbench();
   const c = usePalette();
+  const bench = w.players.map((p) => ({ p, n: totals.get(p.id)!.bench })).sort((a, b) => b.n - a.n);
+  const most = Math.max(1, ...bench.map((b) => b.n));
   return (
-    <Section title="Positions played this season">
-      {w.players.map((p, i) => {
-        const had = totals.get(p.id)!.played;
-        const yet = w.positions.filter((pos) => !had.has(pos) && p.positionPreferences[pos] !== 'Never');
-        return (
-          <Line key={p.id} first={i === 0}>
-            <View style={{ flex: 1, gap: 6, paddingVertical: 4 }}>
-              <Text style={{ color: c.ink, fontSize: 16, fontWeight: '500' }}>{shortName(p)}</Text>
-              <View style={styles.badges}>
-                {w.positions.filter((pos) => had.has(pos)).map((pos) => <Badge key={pos} pos={pos} />)}
-                {had.size === 0 && <Text style={{ color: c.muted, fontSize: 14 }}>No innings yet</Text>}
+    <>
+      <View style={{ gap: 10 }}>
+        <Text accessibilityRole="header" style={{ color: c.muted, fontSize: 17, fontWeight: '600', paddingHorizontal: 4 }}>Position coverage</Text>
+        <View style={{ flexDirection: 'row', gap: 16, paddingHorizontal: 4 }}>
+          {([['played', 'Played'], ['yet', 'Yet to play'], ['never', 'N/A']] as const).map(([kind, text]) => (
+            <View key={kind} style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}><Dot kind={kind} /><Text style={{ color: c.muted, fontSize: 13 }}>{text}</Text></View>
+          ))}
+        </View>
+        <View>
+          <View style={styles.coverRow}>
+            <View style={{ width: 92 }} />
+            {w.positions.map((pos) => <Text key={pos} numberOfLines={1} maxFontSizeMultiplier={1.1} style={{ flex: 1, textAlign: 'center', color: c.muted, fontSize: 12, fontWeight: '600' }}>{pos}</Text>)}
+          </View>
+          {w.players.map((p) => {
+            const had = totals.get(p.id)!.played;
+            const kinds = w.positions.map((pos) => (had.has(pos) ? 'played' : p.positionPreferences[pos] === 'Never' ? 'never' : 'yet') as DotKind);
+            const list = (k: DotKind) => w.positions.filter((_, i) => kinds[i] === k).join(', ') || 'none';
+            return (
+              <View key={p.id} accessible accessibilityLabel={`${shortName(p)}. Played ${list('played')}. Yet to play ${list('yet')}.`} style={styles.coverRow}>
+                <Text numberOfLines={1} maxFontSizeMultiplier={1.2} style={{ width: 92, color: c.muted, fontSize: 14, paddingLeft: 4 }}>{shortName(p)}</Text>
+                {kinds.map((k, i) => <View key={i} style={{ flex: 1, alignItems: 'center' }}><Dot kind={k} /></View>)}
               </View>
-              {had.size > 0 && yet.length > 0 && <Text style={{ color: c.muted, fontSize: 13 }}>Yet to play {yet.join(', ')}</Text>}
-            </View>
+            );
+          })}
+        </View>
+      </View>
+      <Section title="Bench innings this season">
+        {bench.map(({ p, n }, i) => (
+          <Line key={p.id} first={i === 0} label={`${shortName(p)}, ${plural(n, 'inning')}`}>
+            <Text numberOfLines={1} style={{ width: 86, color: c.muted, fontSize: 15 }}>{shortName(p)}</Text>
+            <View style={[styles.track, { backgroundColor: c.line }]}><View style={{ width: `${(100 * n) / most}%`, height: 8, borderRadius: 4, backgroundColor: '#FA6B6B' }} /></View>
+            <Text style={{ width: 26, textAlign: 'right', color: c.muted, fontSize: 15 }}>{n}</Text>
           </Line>
-        );
-      })}
-    </Section>
+        ))}
+      </Section>
+    </>
   );
+}
+
+type DotKind = 'played' | 'yet' | 'never';
+function Dot({ kind }: { kind: DotKind }) {
+  return <View style={[styles.dot, kind === 'played' ? { backgroundColor: C.blue, borderColor: C.blue } : kind === 'yet' ? { backgroundColor: 'rgba(255,149,0,0.22)', borderColor: C.orange } : { backgroundColor: C.gray3, borderColor: C.gray3 }]} />;
 }
 
 function Badge({ pos }: { pos: FieldPosition }) {
@@ -160,7 +186,7 @@ export function GameLogScreen({ log, editable, gateOf }: { log: GameLog; editabl
 
   return (
     <View style={{ flex: 1 }}>
-    <ScrollView contentContainerStyle={shared.body}>
+    <Screen title={logTitle(log)}>
       <Section>
         {facts.map(([label, value], i) => <Line key={label} first={i === 0}><Text style={text}>{label}</Text><Text style={side}>{value}</Text></Line>)}
       </Section>
@@ -191,7 +217,7 @@ export function GameLogScreen({ log, editable, gateOf }: { log: GameLog; editabl
           <Text style={{ color: c.danger, fontSize: 16, fontWeight: '600' }}>Delete game</Text>
         </Pressable>
       )}
-    </ScrollView>
+    </Screen>
     {/* Outside the scroll view: with the keyboard up, it would swallow the first tap on Save. */}
     {form === 'pitches' && <PitchCountsForm log={log} onClose={() => setForm(null)} />}
     {form === 'notes' && <NotesForm log={log} onClose={() => setForm(null)} />}
@@ -240,7 +266,9 @@ function PositionGrid({ log, people, batters }: { log: GameLog; people: { id: st
 
 const styles = StyleSheet.create({
   number: { width: 58, textAlign: 'right', fontSize: 16, fontWeight: '600' },
-  badges: { flexDirection: 'row', flexWrap: 'wrap', gap: 5 },
+  coverRow: { flexDirection: 'row', alignItems: 'center', minHeight: 28 },
+  dot: { width: 13, height: 13, borderRadius: 7, borderWidth: 1.5 },
+  track: { flex: 1, height: 8, borderRadius: 4, overflow: 'hidden' },
   badge: { minWidth: 34, borderRadius: 6, paddingHorizontal: 5, paddingVertical: 3, alignItems: 'center' },
   gridRow: { height: 38, flexDirection: 'row', alignItems: 'center' },
   cell: { width: 46, alignItems: 'center', textAlign: 'center' },

@@ -5,7 +5,7 @@
 import { DateTimePickerAndroid } from '@react-native-community/datetimepicker';
 import { Minus, Plus, X } from 'lucide-react-native';
 import { useState } from 'react';
-import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 
 import { displayName } from '@/core/lineupOps';
 import type { GameLog } from '@/core/model';
@@ -13,6 +13,7 @@ import { hasGameDetails, pitchersIn } from '@/core/newGame';
 import { canChangeSettings } from '@/data/sharing';
 import { useTeam } from '@/data/teamStore';
 import { Button, Field, Notice, usePalette } from '@/ui/kit';
+import { Text, TextInput } from '@/ui/text';
 import { gameWhen } from '@/workbench/gameStatus';
 import type { GateState, ProFeature } from '@/workbench/proGate';
 import {
@@ -128,7 +129,7 @@ export function NewGameForm({ gateOf, onClose, onStarted }: { gateOf(f: ProFeatu
       {archiving && pitch === 'locked' && <Text style={{ color: c.muted, fontSize: 14 }}>Pitch counts, with weekly limits and rest days, are part of Pro.</Text>}
       {archiving && pitch === 'open' && (
         <PitchCounts ids={pitchers} setIds={setPitchers} counts={counts} setCounts={setCounts}
-          people={w.players.map((p) => ({ id: p.id, name: displayName(p), warning: p.leagueAge === undefined ? 'Add a league age on the Roster tab to track rest' : undefined }))}
+          people={w.players.map((p) => ({ id: p.id, name: displayName(p), warning: p.leagueAge === undefined ? 'Add a league age on the Players tab to track rest' : undefined }))}
           empty="Nobody pitched in this lineup. Add a pitcher to record a count." />
       )}
       {archiving && <NotesBox value={notes} onChange={setNotes} />}

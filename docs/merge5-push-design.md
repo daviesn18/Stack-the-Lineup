@@ -56,6 +56,14 @@ create table public.device_tokens (
 - For account teams, stop POSTing to the Worker on finalize (the server sends it). CloudKit teams keep today's path.
 - Tapping a push already opens its team (the `teamID` in the payload). Account-team pushes carry the same fields.
 
+## Android (2026-12-24)
+
+- `web/src/data/push.android.ts` registers the phone's Firebase token (after sign-in, on launch, and when Firebase renews it), asks for permission the first time a coach opens a shared team, unregisters on sign-out, and opens the team on a tap.
+- `20261224000000_android_push` accepts Firebase tokens and includes Android phones in what the database sends.
+- The Worker sends tokens marked `platform: "android"` through Firebase. It needs the `FCM_SERVICE_ACCOUNT` secret; without it Android phones are skipped.
+- The app needs `google-services.json` from the Firebase project (`android.googleServicesFile` in app.json). Without it the app never asks and never registers.
+- The migration and the Worker can go out in either order.
+
 ## Web
 
 Nothing to build. Its finalizes trigger the push like any other. Web push notifications (browser) are out of scope.

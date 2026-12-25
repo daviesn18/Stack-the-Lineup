@@ -7,6 +7,7 @@ import { Platform } from 'react-native';
 
 import { setAnalyticsUser, signal } from './analytics';
 import { erase, readList, writeList } from './phoneCopy';
+import { forgetPush } from './push';
 import { arrivedVia, storedSession, supabase } from './supabase';
 
 interface AuthState {
@@ -57,7 +58,10 @@ export const useAuth = () => useContext(AuthContext);
 
 /** Signs this browser or phone out, taking the phone's copy of the teams with it. */
 export async function signOutHere(): Promise<void> {
-  if (Platform.OS === 'android') erase();
+  if (Platform.OS === 'android') {
+    await forgetPush();
+    erase();
+  }
   await supabase.auth.signOut({ scope: 'local' });
 }
 

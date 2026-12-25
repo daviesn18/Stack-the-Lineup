@@ -15,8 +15,8 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 
 import { signal } from '@/data/analytics';
 import { useAuth } from '@/data/auth';
-import { forgetInvite, inviteFromAccount, isHandedOff, METADATA_KEY, rememberInvite } from '@/data/pendingInvite';
-import { supabase } from '@/data/supabase';
+import { accountName, settleInvite as finished } from '@/data/joinInvite';
+import { isHandedOff, rememberInvite } from '@/data/pendingInvite';
 import { acceptInvite, inviteToken, previewInvite, ROLE_TEXT, type InvitePreview } from '@/data/sharing';
 
 import { SignInPage } from './AuthPages.web';
@@ -192,19 +192,4 @@ function AppFrameless({ children }: { children: ReactNode }) {
       <div style={{ width: '100%', maxWidth: 520 }}>{children}</div>
     </div>
   );
-}
-
-/** Joined, declined, or the link no longer works: forget it here and on the account. */
-async function finished() {
-  forgetInvite();
-  const { data } = await supabase.auth.getSession();
-  if (inviteFromAccount(data.session?.user.user_metadata)) {
-    await supabase.auth.updateUser({ data: { [METADATA_KEY]: null } });
-  }
-}
-
-/** The name Apple or Google gave the account, as a starting point. */
-function accountName(meta: Record<string, unknown> | undefined): string {
-  const n = meta?.full_name ?? meta?.name;
-  return typeof n === 'string' ? n.trim() : '';
 }

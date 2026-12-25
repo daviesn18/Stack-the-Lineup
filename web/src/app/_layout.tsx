@@ -4,6 +4,7 @@ import { useEffect } from 'react';
 
 import { AuthProvider, useAuth } from '@/data/auth';
 import { markLanded, resetLanding } from '@/data/landing';
+import { usePush } from '@/data/push';
 import { registerPrintouts } from '@/print/openPdf';
 import { Loading } from '@/ui/kit';
 
@@ -25,6 +26,7 @@ export default function RootLayout() {
 function Routes() {
   const { session, mustSetPassword } = useAuth();
   const pathname = usePathname();
+  usePush(session === undefined || mustSetPassword ? undefined : session?.user.id ?? null);
   // See data/landing: being inside the app ends the landing; signing out resets it.
   useEffect(() => {
     if (session === null) resetLanding();

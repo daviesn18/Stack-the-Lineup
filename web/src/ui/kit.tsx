@@ -3,11 +3,10 @@
 // notices. Plain React Native components so the same code runs on Android later.
 
 import type { ReactNode } from 'react';
-import {
-  ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useColorScheme,
-  type TextInputProps,
-} from 'react-native';
+import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, View, useColorScheme, type TextInputProps } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+
+import { Text, TextInput } from './text';
 
 const light = {
   ground: '#F2F2F7', surface: '#FFFFFF', ink: '#000000', muted: 'rgba(60,60,67,0.6)', line: '#E5E5EA',
@@ -104,17 +103,20 @@ export function Notice({ kind = 'info', children }: { kind?: 'info' | 'warn' | '
   );
 }
 
+/** The phone app follows the iPhone app's rounder shapes; the web keeps its own. */
+const phone = Platform.OS !== 'web';
+
 const styles = StyleSheet.create({
   pageOuter: { flexGrow: 1, paddingHorizontal: 16, paddingVertical: 32, alignItems: 'center' },
   pageInner: { width: '100%', gap: 16 },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
-  title: { fontSize: 28, fontWeight: '700', letterSpacing: -0.3 },
+  title: phone ? { fontSize: 33, fontWeight: '700', letterSpacing: -0.9 } : { fontSize: 28, fontWeight: '700', letterSpacing: -0.3 },
   body: { fontSize: 16, lineHeight: 23 },
-  card: { borderWidth: 1, borderRadius: 10, padding: 16, gap: 12 },
-  button: { minHeight: 44, borderRadius: 8, borderWidth: 1, paddingHorizontal: 18, alignItems: 'center', justifyContent: 'center' },
+  card: { borderWidth: phone ? 0 : 1, borderRadius: phone ? 22 : 10, padding: phone ? 18 : 16, gap: 12 },
+  button: { minHeight: phone ? 50 : 44, borderRadius: phone ? 14 : 8, borderWidth: 1, paddingHorizontal: 18, alignItems: 'center', justifyContent: 'center' },
   buttonText: { fontSize: 16, fontWeight: '600' },
   field: { gap: 6 },
   label: { fontSize: 13, fontWeight: '600', letterSpacing: 0.4, textTransform: 'uppercase' },
-  input: { minHeight: 44, borderWidth: 1, borderRadius: 8, paddingHorizontal: 12, fontSize: 16 },
-  notice: { borderLeftWidth: 4, borderRadius: 6, padding: 12 },
+  input: { minHeight: phone ? 50 : 44, borderWidth: 1, borderRadius: phone ? 12 : 8, paddingHorizontal: 12, fontSize: 16 },
+  notice: { borderLeftWidth: phone ? 0 : 4, borderRadius: phone ? 14 : 6, padding: phone ? 14 : 12 },
 });

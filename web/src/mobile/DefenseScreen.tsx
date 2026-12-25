@@ -3,20 +3,24 @@
 // already on the field swaps the two, as on iOS and the web. Uses the same
 // lineup state as the web (workbench/state), without its drag and drop.
 
-import { CircleCheck, TriangleAlert } from 'lucide-react-native';
+import { Check, CircleX, Lock, ShieldCheck, TriangleAlert, Zap } from 'lucide-react-native';
 import { useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 
 import { openPositions } from '@/core/fairPlay';
+import { clearPositions, finalize, reopen } from '@/core/lineupOps';
 import { isInfield, POSITION_NAMES, type FieldPosition, type Player } from '@/core/model';
-import { usePalette } from '@/ui/kit';
+import { isOwner, ownerDisplayName } from '@/data/sharing';
+import { Notice, usePalette } from '@/ui/kit';
+import { Text } from '@/ui/text';
 import { plural } from '@/workbench/gameStatus';
 import type { GateState, ProFeature } from '@/workbench/proGate';
 import { useWorkbench } from '@/workbench/state';
 import { badgeColor, C, TIER_STYLE } from '@/workbench/theme';
 
-import { Dismissible } from './parts';
+import { Dismissible, proOnly } from './parts';
+import { Screen, Tool } from './Screen';
 import { Sheet } from './Sheet';
 import { inningState, pickerRows } from './spots';
 
@@ -24,27 +28,67 @@ type Open = { kind: 'spot'; pos: FieldPosition } | { kind: 'player'; id: string 
 
 export function DefenseScreen({ editable, gateOf }: { editable: boolean; gateOf(f: ProFeature): GateState }) {
   const w = useWorkbench();
+  const c = usePalette();
   const [open, setOpen] = useState<Open>(null);
   const close = () => setOpen(null);
   const bench = w.active.filter((p) => { const x = w.posOf(p.id, w.inning); return x === undefined || x === 'Bench'; });
   const away = w.active.filter((p) => w.posOf(p.id, w.inning) === 'ABS');
 
+  const started = w.lineup.innings.some((inn) => Object.keys(inn.assignments).length > 0);
+  const n = w.issues.length;
+  const fill = gateOf('autofill');
+
   return (
-    <View style={{ flex: 1 }}>
-      <InningStrip />
-      <ScrollView contentContainerStyle={styles.body}>
-        {w.fillNotes?.incompleteMessage && <Dismissible kind="warn" text={w.fillNotes.incompleteMessage} onPress={w.clearFillNotes} />}
-        {w.fillNotes?.noticeMessage && <Dismissible text={w.fillNotes.noticeMessage} onPress={w.clearFillNotes} />}
-        <IssuesRow onPress={() => setOpen({ kind: 'issues' })} />
-        <Field editable={editable} onPick={(pos) => setOpen({ kind: 'spot', pos })} />
-        <Group title={`Bench · Inning ${w.inning + 1}`} empty="Nobody" players={bench} editable={editable} onPick={(id) => setOpen({ kind: 'player', id })} />
-        {away.length > 0 && (
-          <Group title="Not here this inning" empty="" players={away} editable={editable} onPick={(id) => setOpen({ kind: 'player', id })} />
-        )}
-      </ScrollView>
+    <Screen title={`Inning ${w.inning + 1} Positions`} strip={<StatusStrip editable={editable} />} pinned={<InningStrip />}
+      beside={editable && fill !== 'pending' && w.players.length > 0 && (
+        <Pressable accessibilityRole="button" accessibilityLabel="Auto-Fill" onPress={() => (fill === 'open' ? w.autoFill() : proOnly('Auto-Fill'))}
+          style={({ pressed }) => [styles.bolt, { opacity: pressed ? 0.5 : 1 }]}>
+          <Zap size={27} color={fill === 'open' ? c.accent : C.gray3} fill={fill === 'open' ? c.accent : C.gray3} />
+        </Pressable>
+      )}
+      tools={started && (
+        <Tool label={n ? `Fair play: ${plural(n, 'thing')} to check` : 'Fair play looks good'} onPress={() => (n ? setOpen({ kind: 'issues' }) : w.showToast('Fair play looks good'))}>
+          {n ? <TriangleAlert size={25} color="#fff" fill={C.orange} /> : <ShieldCheck size={27} color="#fff" fill={C.green} />}
+        </Tool>
+      )}>
+      {w.players.length === 0 && <Notice>This team has no players yet. Add them on the Players tab.</Notice>}
+      {w.fillNotes?.incompleteMessage && <Dismissible kind="warn" text={w.fillNotes.incompleteMessage} onPress={w.clearFillNotes} />}
+      {w.fillNotes?.noticeMessage && <Dismissible text={w.fillNotes.noticeMessage} onPress={w.clearFillNotes} />}
+      <Field editable={editable} onPick={(pos) => setOpen({ kind: 'spot', pos })} />
+      <Group title="Bench" tag="BN" empty="Nobody on the bench" players={bench} editable={editable} onPick={(id) => setOpen({ kind: 'player', id })} />
+      {away.length > 0 && (
+        <Group title="Late arrival / early departure" tag="ABS" empty="" players={away} editable={editable} onPick={(id) => setOpen({ kind: 'player', id })} />
+      )}
+      {editable && started && (
+        <Pressable accessibilityRole="button" onPress={() => w.edit((l) => clearPositions(l), 'All positions cleared')} style={({ pressed }) => [styles.clear, { borderColor: c.danger, backgroundColor: c.dangerSoft, opacity: pressed ? 0.6 : 1 }]}>
+          <CircleX size={18} color={c.danger} />
+          <Text style={{ color: c.danger, fontSize: 16, fontWeight: '600' }}>Clear positions</Text>
+        </Pressable>
+      )}
       {open?.kind === 'spot' && <SpotSheet pos={open.pos} showPreferences={gateOf('player_preferences') === 'open'} onClose={close} />}
       {open?.kind === 'player' && w.byId.has(open.id) && <PlayerSheet player={w.byId.get(open.id)!} onClose={close} />}
       {open?.kind === 'issues' && <IssuesSheet onClose={close} />}
+    </Screen>
+  );
+}
+
+/** Draft or finalized, and the one step between them. Any change makes a finalized lineup a draft again. */
+function StatusStrip({ editable }: { editable: boolean }) {
+  const w = useWorkbench();
+  const c = usePalette();
+  const done = w.lineup.status === 'finalized';
+  const by = w.lineup.lastFinalizedBy;
+  const link = (text: string, onPress: () => void) => (
+    <Pressable accessibilityRole="button" accessibilityLabel={text.replace(' →', '')} onPress={onPress} hitSlop={14}><Text style={{ color: c.accent, fontSize: 14, fontWeight: '600' }}>{text}</Text></Pressable>
+  );
+  return (
+    <View style={[styles.status, done && { backgroundColor: C.outfieldTint }]}>
+      {done ? <Check size={15} color={C.green} strokeWidth={3.5} /> : <View style={[styles.dot, { backgroundColor: C.gray1 }]} />}
+      <Text numberOfLines={1} style={{ flex: 1, color: done ? C.green : c.muted, fontSize: 14, fontWeight: '600' }}>{done ? `Finalized${by ? ` by ${by}` : ''}` : 'Draft'}</Text>
+      {!editable ? <><Lock size={13} color={c.muted} /><Text style={{ color: c.muted, fontSize: 14, fontWeight: '600' }}>View only</Text></>
+        : done ? link('Reopen', () => w.edit(reopen, 'Lineup reopened'))
+        : isOwner(w.access) ? link('Finalize lineup →', () => w.edit((l) => finalize(l, w.team.coachName), 'Lineup finalized'))
+        : <Text numberOfLines={1} style={{ flexShrink: 1, color: c.muted, fontSize: 13 }}>Waiting for {ownerDisplayName(w.access)} to finalize</Text>}
     </View>
   );
 }
@@ -53,7 +97,7 @@ function InningStrip() {
   const w = useWorkbench();
   const c = usePalette();
   return (
-    <View style={{ backgroundColor: c.surface, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: c.line }}>
+    <View style={{ marginHorizontal: -16 }}>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.innings} accessibilityRole="tablist">
         {w.lineup.innings.map((_, i) => {
           const on = i === w.inning;
@@ -62,11 +106,11 @@ function InningStrip() {
           const status = state === 'done' ? 'filled' : state === 'partial' ? `${left} open` : 'empty';
           return (
             <Pressable key={i} accessibilityRole="tab" accessibilityLabel={`Inning ${i + 1}, ${status}`} accessibilityState={{ selected: on }}
-              onPress={() => w.setInning(i)} style={[styles.inning, { backgroundColor: on ? c.accent : c.ground }]}>
-              <Text style={[styles.inningText, { color: on ? '#fff' : c.ink }]}>{i + 1}</Text>
+              onPress={() => w.setInning(i)} style={[styles.inning, { backgroundColor: on ? c.accent : c.line }]}>
+              <Text style={[styles.inningText, { color: on ? '#fff' : c.ink }]}>Inn {i + 1}</Text>
               <View style={styles.mark}>
                 {state === 'done'
-                  ? <CircleCheck size={13} color={on ? '#fff' : C.green} strokeWidth={3} />
+                  ? <Check size={14} color={on ? '#fff' : C.green} strokeWidth={3.5} />
                   : <View style={[styles.dot, { backgroundColor: on ? 'rgba(255,255,255,0.85)' : state === 'partial' ? C.orange : C.gray3 }]} />}
               </View>
             </Pressable>
@@ -79,8 +123,8 @@ function InningStrip() {
 
 /** Where each spot sits, as a percentage of the field's width and height. */
 const SPOTS: Partial<Record<FieldPosition, [x: number, y: number]>> = {
-  CF: [50, 11], LF: [15, 28], RF: [85, 28], LCF: [35, 11], RCF: [65, 11],
-  SS: [32, 45], '2B': [68, 45], '3B': [14, 65], '1B': [86, 65], P: [50, 64], C: [50, 90],
+  CF: [50, 13], LF: [18, 26], RF: [82, 26], LCF: [35, 15], RCF: [65, 15],
+  SS: [34, 44], '2B': [66, 44], '3B': [19, 61], '1B': [81, 61], P: [50, 62], C: [50, 88],
 };
 
 function Field({ editable, onPick }: { editable: boolean; onPick(pos: FieldPosition): void }) {
@@ -89,8 +133,8 @@ function Field({ editable, onPick }: { editable: boolean; onPick(pos: FieldPosit
   return (
     <View style={styles.field}>
       <Svg style={StyleSheet.absoluteFill} viewBox="0 0 100 100" preserveAspectRatio="none">
-        <Path d="M50 94 L-4 44 Q50 -44 104 44 Z" fill="rgba(52,199,89,0.14)" />
-        <Path d="M50 44 L77 69 L50 94 L23 69 Z" fill="rgba(48,176,199,0.20)" />
+        <Path d="M50 92 L3 32 Q50 -8 97 32 Z" fill="rgba(52,199,89,0.12)" stroke={c.line} strokeWidth={0.4} />
+        <Path d="M50 90 L75 61 L50 40 L25 61 Z" fill="rgba(0,122,255,0.13)" stroke={c.line} strokeWidth={0.4} />
       </Svg>
       {w.positions.map((pos) => {
         const at = SPOTS[pos];
@@ -101,8 +145,8 @@ function Field({ editable, onPick }: { editable: boolean; onPick(pos: FieldPosit
             accessibilityLabel={`${POSITION_NAMES[pos]}: ${p ? `${p.firstName} ${p.lastName}` : 'open'}`}
             style={({ pressed }) => [styles.spot, { left: `${at[0]}%`, top: `${at[1]}%`, opacity: pressed ? 0.6 : 1 }]}>
             <View style={[styles.badge, { backgroundColor: badgeColor(pos) }]}><Text style={styles.badgeText}>{pos}</Text></View>
-            <View style={[styles.name, { backgroundColor: c.surface, borderColor: p ? c.line : C.orange, borderStyle: p ? 'solid' : 'dashed' }]}>
-              <Text numberOfLines={1} maxFontSizeMultiplier={1.3} style={{ fontSize: 14, fontWeight: '600', color: p ? c.ink : c.warn }}>
+            <View style={[styles.name, { backgroundColor: c.surface, elevation: 2 }]}>
+              <Text numberOfLines={1} maxFontSizeMultiplier={1.3} style={{ fontSize: 14, fontWeight: '600', color: p ? c.ink : c.muted }}>
                 {p ? w.nameOf(p) : 'Open'}
               </Text>
             </View>
@@ -113,26 +157,27 @@ function Field({ editable, onPick }: { editable: boolean; onPick(pos: FieldPosit
   );
 }
 
-function Group({ title, empty, players, editable, onPick }: {
-  title: string; empty: string; players: Player[]; editable: boolean; onPick(id: string): void;
+function Group({ title, tag, empty, players, editable, onPick }: {
+  title: string; tag: string; empty: string; players: Player[]; editable: boolean; onPick(id: string): void;
 }) {
   const w = useWorkbench();
   const c = usePalette();
   return (
-    <View style={[styles.group, { backgroundColor: c.surface }]}>
-      <Text style={[styles.groupTitle, { color: c.muted }]}>{title}</Text>
+    <View style={{ gap: 9 }}>
+      <Text accessibilityRole="header" style={{ color: c.muted, fontSize: 15, fontWeight: '600', textTransform: 'uppercase', paddingHorizontal: 4 }}>{title}</Text>
       <View style={styles.chips}>
         {players.map((p) => {
           const again = w.issues.some((i) => i.pid === p.id && i.cells?.includes(w.inning));
           return (
             <Pressable key={p.id} disabled={!editable} onPress={() => onPick(p.id)} accessibilityRole="button"
               accessibilityLabel={`${p.firstName} ${p.lastName}${again ? ', sits back to back' : ''}`}
-              style={({ pressed }) => [styles.chip, { borderColor: again ? c.danger : c.line, opacity: pressed ? 0.6 : 1 }]}>
-              <Text style={{ color: again ? c.danger : c.ink, fontSize: 15, fontWeight: '500' }}>{w.nameOf(p)}</Text>
+              style={({ pressed }) => [styles.chip, { backgroundColor: c.surface, borderColor: again ? c.danger : 'transparent', opacity: pressed ? 0.6 : 1 }]}>
+              <View style={[styles.tag, { backgroundColor: C.gray1 }]}><Text maxFontSizeMultiplier={1.2} style={{ color: '#fff', fontSize: 12, fontWeight: '700' }}>{tag}</Text></View>
+              <Text style={{ color: again ? c.danger : c.ink, fontSize: 16 }}>{w.nameOf(p)}</Text>
             </Pressable>
           );
         })}
-        {players.length === 0 && <Text style={{ color: c.muted, fontSize: 15 }}>{empty}</Text>}
+        {players.length === 0 && <Text style={{ color: c.muted, fontSize: 15, paddingHorizontal: 4 }}>{empty}</Text>}
       </View>
     </View>
   );
@@ -191,21 +236,6 @@ function PlayerSheet({ player: p, onClose }: { player: Player; onClose(): void }
   );
 }
 
-function IssuesRow({ onPress }: { onPress(): void }) {
-  const w = useWorkbench();
-  const c = usePalette();
-  const started = w.lineup.innings.some((inn) => Object.keys(inn.assignments).length > 0);
-  if (!started) return null;
-  const n = w.issues.length;
-  return (
-    <Pressable disabled={n === 0} onPress={onPress} accessibilityRole={n ? 'button' : 'text'} style={[styles.issues, { backgroundColor: c.surface }]}>
-      {n === 0 ? <CircleCheck size={18} color={C.green} /> : <TriangleAlert size={18} color={c.warn} />}
-      <Text style={{ flex: 1, color: c.ink, fontSize: 15 }}>{n === 0 ? 'Fair play looks good' : plural(n, 'thing') + ' to check'}</Text>
-      {n > 0 && <Text style={{ color: c.accent, fontSize: 15, fontWeight: '600' }}>Review</Text>}
-    </Pressable>
-  );
-}
-
 function IssuesSheet({ onClose }: { onClose(): void }) {
   const w = useWorkbench();
   const c = usePalette();
@@ -225,27 +255,27 @@ function IssuesSheet({ onClose }: { onClose(): void }) {
   );
 }
 
-const SPOT_W = 104;
+const SPOT_W = 96;
 const styles = StyleSheet.create({
-  innings: { paddingHorizontal: 12, paddingVertical: 8, gap: 6 },
-  inning: { width: 48, height: 50, borderRadius: 10, alignItems: 'center', justifyContent: 'center', gap: 2 },
-  inningText: { fontSize: 17, fontWeight: '700' },
-  mark: { height: 14, justifyContent: 'center' },
+  innings: { paddingHorizontal: 16, gap: 8 },
+  inning: { minWidth: 66, height: 52, borderRadius: 13, paddingHorizontal: 10, alignItems: 'center', justifyContent: 'center', gap: 1 },
+  inningText: { fontSize: 16, fontWeight: '600' },
+  mark: { height: 15, justifyContent: 'center' },
   dot: { width: 7, height: 7, borderRadius: 4 },
-  body: { padding: 12, gap: 12, width: '100%', maxWidth: 560, alignSelf: 'center', paddingBottom: 88 },
-  field: { width: '100%', aspectRatio: 0.92, overflow: 'hidden' },
-  spot: { position: 'absolute', width: SPOT_W, marginLeft: -SPOT_W / 2, marginTop: -30, minHeight: 60, alignItems: 'center', justifyContent: 'center', gap: 3 },
-  badge: { minWidth: 34, borderRadius: 7, paddingHorizontal: 6, paddingVertical: 4, alignItems: 'center' },
+  status: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 34, paddingHorizontal: 20 },
+  bolt: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center' },
+  field: { width: '100%', aspectRatio: 1.08 },
+  spot: { position: 'absolute', width: SPOT_W, marginLeft: -SPOT_W / 2, marginTop: -28, minHeight: 56, alignItems: 'center', justifyContent: 'center', gap: 3 },
+  badge: { minWidth: 36, borderRadius: 7, paddingHorizontal: 7, paddingVertical: 4, alignItems: 'center' },
   badgeText: { color: '#fff', fontSize: 13, fontWeight: '700' },
-  name: { maxWidth: SPOT_W - 6, borderRadius: 7, borderWidth: 1, paddingHorizontal: 8, paddingVertical: 3 },
-  group: { borderRadius: 12, padding: 14, gap: 10 },
-  groupTitle: { fontSize: 13, fontWeight: '600' },
+  name: { maxWidth: SPOT_W - 6, borderRadius: 8, paddingHorizontal: 8, paddingVertical: 2 },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  chip: { minHeight: 44, justifyContent: 'center', borderWidth: 1, borderRadius: 22, paddingHorizontal: 16 },
+  chip: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 8, borderWidth: 1, borderRadius: 22, paddingLeft: 10, paddingRight: 16 },
+  tag: { borderRadius: 6, paddingHorizontal: 6, paddingVertical: 3 },
+  clear: { minHeight: 50, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, borderWidth: StyleSheet.hairlineWidth, borderRadius: 14 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 52, paddingHorizontal: 20, paddingVertical: 8 },
   tier: { borderRadius: 999, paddingHorizontal: 8, paddingVertical: 2 },
   now: { minWidth: 48, borderRadius: 5, paddingVertical: 4, paddingHorizontal: 4, alignItems: 'center' },
   tiles: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingHorizontal: 20, paddingBottom: 8 },
   tile: { width: '31%', flexGrow: 1, minHeight: 56, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
-  issues: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 48, borderRadius: 12, paddingHorizontal: 14 },
 });

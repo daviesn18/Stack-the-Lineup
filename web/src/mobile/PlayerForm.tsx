@@ -2,12 +2,13 @@
 // panel (workbench/RosterScreen).
 
 import { useState } from 'react';
-import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Alert, Pressable, StyleSheet, View } from 'react-native';
 
 import type { FieldPosition, HittingArchetype, Player, PositionPreferenceTier } from '@/core/model';
 import { signal } from '@/data/analytics';
 import { useTeam } from '@/data/teamStore';
 import { Field, usePalette } from '@/ui/kit';
+import { Text } from '@/ui/text';
 import type { GateState, ProFeature } from '@/workbench/proGate';
 import { useWorkbench } from '@/workbench/state';
 import { badgeColor, TIER_STYLE } from '@/workbench/theme';

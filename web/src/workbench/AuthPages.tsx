@@ -2,17 +2,18 @@
 // uses AuthPages.web.tsx.
 
 import { useState } from 'react';
-import { ActivityIndicator, Image, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Image, Pressable, StyleSheet, View } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 
 import { useAuth } from '@/data/auth';
 import { continueWith, type Provider } from '@/data/oauth';
 import { supabase } from '@/data/supabase';
 import { Body, Button, Card, Field, Notice, Page, Title, usePalette } from '@/ui/kit';
+import { Text } from '@/ui/text';
 
 import { oauthMessage } from './oauthMessage';
 
-export function SignInPage() {
+export function SignInPage({ intro }: { intro?: { title: string; text: string } }) {
   const c = usePalette();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -59,8 +60,8 @@ export function SignInPage() {
     <Page width={440}>
       <View style={styles.brand}>
         <Image source={require('@/assets/images/icon.png')} style={styles.logo} accessibilityIgnoresInvertColors />
-        <Title>Stack the Lineup</Title>
-        <Body muted>Fair lineups in minutes.</Body>
+        <Title>{intro?.title ?? 'Stack the Lineup'}</Title>
+        <Body muted style={intro && { textAlign: 'center' }}>{intro?.text ?? 'Fair lineups in minutes.'}</Body>
       </View>
       <View style={{ gap: 10 }}>
         <ProviderButton provider="google" busy={provider === 'google'} disabled={waiting} onPress={() => void withProvider('google')} />

@@ -2,33 +2,37 @@
 // a GameChanger CSV.
 
 import * as DocumentPicker from 'expo-document-picker';
-import { ClipboardList, FileDown, Search } from 'lucide-react-native';
+import { ChevronDown, ChevronRight, ClipboardList, FileDown, Search, UserPlus, Users } from 'lucide-react-native';
 import { useState } from 'react';
-import { ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useRouter } from 'expo-router';
+import { Pressable, StyleSheet, View } from 'react-native';
 
-import type { Player } from '@/core/model';
+import type { Player, PositionPreferenceTier } from '@/core/model';
 import { matchKey, parseRosterCsv, ROSTER_CSV_ERRORS, type ImportedPlayer } from '@/core/rosterCsv';
 import { signal } from '@/data/analytics';
+import { isOwner, ownerDisplayName } from '@/data/sharing';
 import { useTeam } from '@/data/teamStore';
 import { Notice, usePalette } from '@/ui/kit';
+import { Text, TextInput } from '@/ui/text';
 import { plural } from '@/workbench/gameStatus';
 import type { GateState, ProFeature } from '@/workbench/proGate';
 import { parseRosterList } from '@/workbench/rosterList';
 import { useWorkbench } from '@/workbench/state';
-import { playerAvatar } from '@/workbench/theme';
+import { playerAvatar, TIER_STYLE } from '@/workbench/theme';
 
-import { Dismissible, Form, Line, Section, styles as shared, TierPill, ToggleLine, useCanSave } from './parts';
+import { CoachesForm } from './CoachesForm';
+import { Dismissible, Form, Line, Section, ToggleLine, useCanSave } from './parts';
 import { PlayerForm } from './PlayerForm';
+import { Screen } from './Screen';
 import { Sheet } from './Sheet';
 
 const byLastName = (a: Player, b: Player) =>
   a.lastName.localeCompare(b.lastName, undefined, { sensitivity: 'base' }) || a.firstName.localeCompare(b.firstName, undefined, { sensitivity: 'base' });
 
-export type RosterOpen = 'import' | 'paste' | { csv: ImportedPlayer[] } | { player: string } | 'new' | null;
+type RosterOpen = 'import' | 'paste' | { csv: ImportedPlayer[] } | { player: string } | 'new' | null;
 
-export function RosterScreen({ editable, gateOf, open, setOpen }: {
-  editable: boolean; gateOf(f: ProFeature): GateState; open: RosterOpen; setOpen(o: RosterOpen): void;
-}) {
+export function RosterScreen({ editable, gateOf }: { editable: boolean; gateOf(f: ProFeature): GateState }) {
+  const [open, setOpen] = useState<RosterOpen>(null);
   const w = useWorkbench();
   const c = usePalette();
   const [q, setQ] = useState('');
@@ -56,7 +60,17 @@ export function RosterScreen({ editable, gateOf, open, setOpen }: {
   const editing = open && typeof open === 'object' && 'player' in open ? w.byId.get(open.player) : undefined;
 
   return (
-    <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={shared.body}>
+    <Screen title="Players">
+      <TeamCard gateOf={gateOf} />
+      {editable && (
+        <Section>
+          <Line first onPress={() => setOpen('import')}>
+            <View style={[styles.addIcon, { backgroundColor: c.accentSoft }]}><UserPlus size={19} color={c.accent} /></View>
+            <Text style={{ flex: 1, color: c.ink, fontSize: 17 }}>Add players</Text>
+            <ChevronDown size={20} color={c.muted} />
+          </Line>
+        </Section>
+      )}
       {error && <Dismissible kind="error" text={error} onPress={() => setError(null)} />}
       {w.players.length > 8 && (
         <View style={[styles.search, { backgroundColor: c.surface }]}>
@@ -68,14 +82,21 @@ export function RosterScreen({ editable, gateOf, open, setOpen }: {
       {w.players.length === 0 && <Notice>{editable ? 'No players yet. Add them one at a time, or import a list.' : 'No players yet.'}</Notice>}
       {w.players.length > 0 && shown.length === 0 && <Text style={{ color: c.muted, fontSize: 15, padding: 8 }}>No players match “{q.trim()}”.</Text>}
       {shown.length > 0 && (
-        <Section title={plural(w.players.length, 'player')}>
+        <Section title={`Roster · ${plural(w.players.length, 'player')}`}>
           {shown.map((p, i) => <PlayerRow key={p.id} p={p} first={i === 0} prefs={prefs} onPress={editable ? () => setOpen({ player: p.id }) : undefined} />)}
         </Section>
       )}
 
       {open === 'import' && (
-        <Sheet title="Import players" onClose={close}>
-          <Line first onPress={() => setOpen('paste')}>
+        <Sheet title="Add players" onClose={close}>
+          <Line first onPress={() => setOpen('new')}>
+            <UserPlus size={22} color={c.accent} />
+            <View style={{ flex: 1 }}>
+              <Text style={{ color: c.ink, fontSize: 16, fontWeight: '600' }}>Add one player</Text>
+              <Text style={{ color: c.muted, fontSize: 14 }}>Name, number and positions</Text>
+            </View>
+          </Line>
+          <Line onPress={() => setOpen('paste')}>
             <ClipboardList size={22} color={c.accent} />
             <View style={{ flex: 1 }}>
               <Text style={{ color: c.ink, fontSize: 16, fontWeight: '600' }}>Paste a list of names</Text>
@@ -95,26 +116,78 @@ export function RosterScreen({ editable, gateOf, open, setOpen }: {
       {open && typeof open === 'object' && 'csv' in open && <CsvForm players={open.csv} onClose={close} />}
       {open === 'new' && <PlayerForm gateOf={gateOf} onClose={close} />}
       {editing && <PlayerForm key={editing.id} player={editing} gateOf={gateOf} onClose={close} />}
-    </ScrollView>
+    </Screen>
+  );
+}
+
+/** Which team this is, the way to the others, and who coaches it. */
+function TeamCard({ gateOf }: { gateOf(f: ProFeature): GateState }) {
+  const w = useWorkbench();
+  const c = usePalette();
+  const router = useRouter();
+  const [coaches, setCoaches] = useState(false);
+  const others = w.access.coaches.length;
+  const who = !isOwner(w.access) ? `Shared by ${ownerDisplayName(w.access)}` : others ? `You and ${others} ${others === 1 ? 'assistant' : 'assistants'}` : 'Invite an assistant';
+  return (
+    <Section>
+      <View style={styles.team}>
+        <View style={[styles.color, { backgroundColor: `#${w.team.colorHex}`, borderColor: c.line }]} />
+        <Text numberOfLines={1} style={{ flex: 1, color: c.ink, fontSize: 20, fontWeight: '700', letterSpacing: -0.3 }}>{w.team.name || 'Untitled team'}</Text>
+        <Pressable accessibilityRole="button" accessibilityLabel="Switch team" hitSlop={14} onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))}>
+          <Text style={{ color: c.accent, fontSize: 16, fontWeight: '500' }}>Switch</Text>
+        </Pressable>
+      </View>
+      <Line onPress={() => setCoaches(true)} label={`Coaches, ${who}`}>
+        <Users size={21} color={c.accent} />
+        <Text style={{ color: c.ink, fontSize: 17 }}>Coaches</Text>
+        <Text numberOfLines={1} style={{ flex: 1, textAlign: 'right', color: c.muted, fontSize: 15 }}>{who}</Text>
+        <ChevronRight size={20} color={c.muted} />
+      </Line>
+      {coaches && <CoachesForm gateOf={gateOf} onClose={() => setCoaches(false)} />}
+    </Section>
   );
 }
 
 function PlayerRow({ p, first, prefs, onPress }: { p: Player; first: boolean; prefs: boolean; onPress?(): void }) {
   const c = usePalette();
   const av = playerAvatar(prefs ? p : { positionPreferences: {} });
-  const strong = Object.entries(p.positionPreferences).filter(([, t]) => t === 'Strength').map(([pos]) => pos);
-  const facts = [p.number && `#${p.number}`, p.leagueAge !== undefined && `Age ${p.leagueAge}`].filter(Boolean).join(' · ');
+  const at = (tier: PositionPreferenceTier) => Object.entries(p.positionPreferences).filter(([, t]) => t === tier).map(([pos]) => pos).join(', ');
+  const plays = [['Strength', at('Strength')], ['Capable', at('Capable')]] as const;
+  const avoid = [['Never', at('Never')], ['Emergency', at('Emergency') && `${at('Emergency')}*`]] as const;
+  const label = [`${p.firstName} ${p.lastName}`.trim(), p.number && `#${p.number}`, p.leagueAge !== undefined && `Age ${p.leagueAge}`,
+    ...(prefs ? [...plays, ...avoid].map(([tier, list]) => list && `${tier} ${list}`) : [])].filter(Boolean).join(', ');
   return (
-    <Line first={first} onPress={onPress} label={[`${p.firstName} ${p.lastName}`.trim(), facts].filter(Boolean).join(', ')}>
+    <Line first={first} onPress={onPress} label={label}>
       <View style={[styles.avatar, { backgroundColor: av.bg }]}>
-        <Text maxFontSizeMultiplier={1.2} style={{ color: av.fg, fontSize: 14, fontWeight: '700' }}>{`${p.firstName.charAt(0)}${p.lastName.charAt(0)}`.toUpperCase() || '?'}</Text>
+        <Text maxFontSizeMultiplier={1.2} style={{ color: av.fg, fontSize: 15, fontWeight: '600' }}>{`${p.firstName.charAt(0)}${p.lastName.charAt(0)}`.toUpperCase() || '?'}</Text>
       </View>
-      <View style={{ flex: 1 }}>
-        <Text numberOfLines={1} style={{ color: c.ink, fontSize: 16, fontWeight: '500' }}>{p.firstName} {p.lastName}</Text>
-        {!!facts && <Text style={{ color: c.muted, fontSize: 14 }}>{facts}</Text>}
+      <View style={{ flex: 1, gap: 8, paddingVertical: 6 }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+          <Text numberOfLines={1} style={{ flexShrink: 1, color: c.ink, fontSize: 17 }}>{p.firstName} {p.lastName}</Text>
+          {!!p.number && <View style={[styles.number, { backgroundColor: c.line }]}><Text style={{ color: c.muted, fontSize: 13, fontWeight: '600' }}>#{p.number}</Text></View>}
+        </View>
+        {prefs && [...plays, ...avoid].some(([, list]) => list) && (
+          <View style={{ flexDirection: 'row', gap: 12 }}>
+            <Tags title="Plays" tags={plays} />
+            <Tags title="Avoid" tags={avoid} />
+          </View>
+        )}
       </View>
-      {prefs && strong.length > 0 && <TierPill tier="Strength">{strong.length > 3 ? `${strong.slice(0, 3).join(' ')} +${strong.length - 3}` : strong.join(' ')}</TierPill>}
+      {onPress && <ChevronRight size={20} color={c.muted} style={{ alignSelf: 'flex-start', marginTop: 8 }} />}
     </Line>
+  );
+}
+
+/** Positions a player plays, or avoids, colored by how strongly. */
+function Tags({ title, tags }: { title: string; tags: readonly (readonly [PositionPreferenceTier, string])[] }) {
+  const c = usePalette();
+  return (
+    <View style={{ flex: 1, gap: 5, alignItems: 'flex-start' }}>
+      {tags.some(([, list]) => list) && <Text maxFontSizeMultiplier={1.2} style={{ color: c.muted, fontSize: 11, fontWeight: '600', letterSpacing: 0.6 }}>{title.toUpperCase()}</Text>}
+      {tags.filter(([, list]) => list).map(([tier, list]) => (
+        <View key={tier} style={[styles.number, { backgroundColor: TIER_STYLE[tier].bg }]}><Text numberOfLines={1} style={{ color: TIER_STYLE[tier].fg, fontSize: 13, fontWeight: '600' }}>{list}</Text></View>
+      ))}
+    </View>
   );
 }
 
@@ -187,7 +260,11 @@ function CsvForm({ players, onClose }: { players: ImportedPlayer[]; onClose(): v
 }
 
 const styles = StyleSheet.create({
-  search: { flexDirection: 'row', alignItems: 'center', gap: 8, borderRadius: 12, paddingHorizontal: 14 },
-  avatar: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center' },
+  search: { flexDirection: 'row', alignItems: 'center', gap: 8, borderRadius: 22, paddingHorizontal: 16 },
+  team: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingHorizontal: 18, paddingVertical: 16 },
+  color: { width: 32, height: 32, borderRadius: 16, borderWidth: 1 },
+  addIcon: { width: 34, height: 34, borderRadius: 9, alignItems: 'center', justifyContent: 'center' },
+  number: { borderRadius: 6, paddingHorizontal: 7, paddingVertical: 2 },
+  avatar: { alignSelf: 'flex-start', marginTop: 4, width: 42, height: 42, borderRadius: 21, alignItems: 'center', justifyContent: 'center' },
   paste: { minHeight: 240, borderWidth: 1, borderRadius: 12, padding: 12, fontSize: 16, lineHeight: 24 },
 });

@@ -4,10 +4,11 @@
 import * as DocumentPicker from 'expo-document-picker';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
-import { Alert, BackHandler, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Alert, BackHandler, Pressable, StyleSheet, View } from 'react-native';
 
 import { signal } from '@/data/analytics';
 import { hasUnsaved } from '@/data/lineupSync';
+import { handOffInvite, inviteFromAccount, takeInvite } from '@/data/pendingInvite';
 import { copiedTeams, readList, readTeam, writeList } from '@/data/phoneCopy';
 import { sendWaitingChanges } from '@/data/teamStore';
 import { plainError } from '@/mobile/connection';
@@ -17,6 +18,7 @@ import { signOutHere, useAuth, useIsPro } from '@/data/auth';
 import { teamToAutoOpen } from '@/data/landing';
 import { createTeam, importTeam, listTeams, previewImport, type ImportPreview, type TeamSummary } from '@/data/teams';
 import { Body, Button, Card, Field, Loading, Notice, Page, Title, usePalette } from '@/ui/kit';
+import { Text } from '@/ui/text';
 
 export function TeamsPage() {
   const router = useRouter();
@@ -28,10 +30,13 @@ export function TeamsPage() {
   const [loading, setLoading] = useState(false);
   const [creating, setCreating] = useState(false);
 
+  // An invite opened before signing in, or left on the account by an email sign-up. Read once.
+  const [invite] = useState(() => takeInvite() ?? inviteFromAccount(session?.user.user_metadata));
   const [offline, setOffline] = useState(false);
   const userId = session?.user.id;
 
   const load = useCallback(() => {
+    if (invite) { handOffInvite(invite); router.replace({ pathname: '/join/[token]', params: { token: invite } }); return; }
     setLoading(true);
     // The list as last seen, straight away: with no signal, finding that out takes a while.
     const known = userId ? readList<TeamSummary[]>(userId, 'teams') : null;
@@ -51,7 +56,7 @@ export function TeamsPage() {
       // Teams already opened on this phone still open without a connection.
       if (known) setOffline(true); else setError(e.message);
     }).finally(() => setLoading(false));
-  }, [router, userId]);
+  }, [router, userId, invite]);
   useFocusEffect(load);
 
   const open = (id: string) => router.push({ pathname: '/team/[id]', params: { id } });
@@ -181,8 +186,8 @@ const styles = StyleSheet.create({
   color: { width: 36, height: 36, borderRadius: 18 },
   pro: { fontSize: 12, fontWeight: '700', letterSpacing: 1, borderWidth: 1, borderRadius: 4, paddingHorizontal: 6, paddingVertical: 2 },
   teamRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  swatch: { width: 14, height: 40, borderRadius: 3 },
-  teamName: { fontSize: 18, fontWeight: '600' },
+  swatch: { width: 34, height: 34, borderRadius: 17 },
+  teamName: { fontSize: 18, fontWeight: '700', letterSpacing: -0.2 },
 });
 
 type Conflict = 'alreadyYours' | 'ownedElsewhere' | null;

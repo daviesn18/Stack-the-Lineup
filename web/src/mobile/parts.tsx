@@ -1,45 +1,15 @@
-// Pieces the Android team screens share: the header, sections and rows, a
+// Pieces the Android team screens share: sections and rows, a
 // segmented choice, and the full-screen form.
 
-import { ChevronLeft } from 'lucide-react-native';
 import { useState, type ReactNode } from 'react';
-import { Alert, KeyboardAvoidingView, Modal, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
+import { Alert, KeyboardAvoidingView, Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import type { PositionPreferenceTier } from '@/core/model';
 import { useTeam } from '@/data/teamStore';
 import { Notice, usePalette } from '@/ui/kit';
-import { TIER_STYLE } from '@/workbench/theme';
-
-export function Header({ title, subtitle, onBack, backLabel, right }: {
-  title: string; subtitle?: string; onBack(): void; backLabel: string; right?: ReactNode;
-}) {
-  const c = usePalette();
-  const inset = useSafeAreaInsets();
-  return (
-    <View style={[styles.header, { paddingTop: inset.top + 4, backgroundColor: c.surface, borderBottomColor: c.line }]}>
-      <Pressable accessibilityRole="button" accessibilityLabel={backLabel} style={styles.back} onPress={onBack}>
-        <ChevronLeft size={26} color={c.accent} />
-      </Pressable>
-      <View style={{ flex: 1 }}>
-        <Text numberOfLines={1} accessibilityRole="header" style={[styles.title, { color: c.ink }]}>{title}</Text>
-        {!!subtitle && <Text numberOfLines={1} style={{ color: c.muted, fontSize: 13 }}>{subtitle}</Text>}
-      </View>
-      {right}
-    </View>
-  );
-}
-
-export function HeaderButton({ label, icon, onPress, kind = 'primary' }: { label: string; icon?: ReactNode; onPress(): void; kind?: 'primary' | 'plain' }) {
-  const c = usePalette();
-  return (
-    <Pressable accessibilityRole="button" onPress={onPress}
-      style={({ pressed }) => [styles.headerButton, { backgroundColor: kind === 'primary' ? c.accent : 'transparent', opacity: pressed ? 0.7 : 1 }]}>
-      {icon}
-      <Text style={{ color: kind === 'primary' ? '#fff' : c.accent, fontSize: 15, fontWeight: '600' }}>{label}</Text>
-    </Pressable>
-  );
-}
+import { Text } from '@/ui/text';
+import { C, TIER_STYLE } from '@/workbench/theme';
 
 export function Dismissible({ kind, text, onPress }: { kind?: 'warn' | 'error'; text: string; onPress(): void }) {
   const c = usePalette();
@@ -54,16 +24,18 @@ export function Dismissible({ kind, text, onPress }: { kind?: 'warn' | 'error'; 
 }
 
 /** A titled white card. */
-export function Section({ title, action, onAction, children }: { title?: string; action?: string; onAction?(): void; children: ReactNode }) {
+export function Section({ title, note, action, onAction, children }: { title?: string; note?: ReactNode; action?: string; onAction?(): void; children: ReactNode }) {
   const c = usePalette();
   return (
-    <View style={{ gap: 6 }}>
+    <View style={{ gap: 9 }}>
       {(title || action) && (
         <View style={styles.sectionHead}>
-          <Text accessibilityRole="header" style={{ flex: 1, color: c.muted, fontSize: 13, fontWeight: '600' }}>{title}</Text>
+          <Text accessibilityRole="header" style={{ color: c.muted, fontSize: 17, fontWeight: '600', letterSpacing: -0.2 }}>{title}</Text>
+          {note}
+          <View style={{ flex: 1 }} />
           {action && (
             <Pressable onPress={onAction} accessibilityRole="button" accessibilityLabel={`${action} ${title ?? ''}`.trim()} hitSlop={14}>
-              <Text style={{ color: c.accent, fontSize: 14, fontWeight: '600' }}>{action}</Text>
+              <Text style={{ color: c.accent, fontSize: 15, fontWeight: '500' }}>{action}</Text>
             </Pressable>
           )}
         </View>
@@ -85,6 +57,16 @@ export function Line({ first, onPress, label, disabled, children }: {
   );
 }
 
+/** The iPhone's switch. Only the picture: the row or button around it is what's pressed and read out. */
+export function Toggle({ on }: { on: boolean }) {
+  const c = usePalette();
+  return (
+    <View pointerEvents="none" importantForAccessibility="no-hide-descendants" style={[styles.toggle, { backgroundColor: on ? C.green : c.line, alignItems: on ? 'flex-end' : 'flex-start' }]}>
+      <View style={styles.knob} />
+    </View>
+  );
+}
+
 /** A row that is itself the switch: tapping the words works too. */
 export function ToggleLine({ title, detail, on, onChange }: { title: string; detail?: string; on: boolean; onChange(v: boolean): void }) {
   const c = usePalette();
@@ -95,7 +77,7 @@ export function ToggleLine({ title, detail, on, onChange }: { title: string; det
         <Text style={{ color: c.ink, fontSize: 16 }}>{title}</Text>
         {!!detail && <Text style={{ color: c.muted, fontSize: 14 }}>{detail}</Text>}
       </View>
-      <View pointerEvents="none" importantForAccessibility="no-hide-descendants"><Switch value={on} /></View>
+      <Toggle on={on} />
     </Pressable>
   );
 }
@@ -140,9 +122,9 @@ export function Segmented<T extends string | undefined>({ label, value, options,
   );
 }
 
-/** A full-screen form. Leaving with changes asks first. */
+/** A full-screen form. Leaving with changes asks first. Without `save` it's just a page to close. */
 export function Form({ title, save, saveDisabled, dirty, onSave, onClose, children }: {
-  title: string; save: string; saveDisabled?: boolean; dirty: boolean; onSave(): void; onClose(): void; children: ReactNode;
+  title: string; save?: string; saveDisabled?: boolean; dirty: boolean; onSave?(): void; onClose(): void; children: ReactNode;
 }) {
   const c = usePalette();
   const inset = useSafeAreaInsets();
@@ -158,12 +140,12 @@ export function Form({ title, save, saveDisabled, dirty, onSave, onClose, childr
       <KeyboardAvoidingView behavior="padding" style={{ flex: 1, backgroundColor: c.ground }}>
         <View style={[styles.formHead, { paddingTop: inset.top + 4, backgroundColor: c.surface, borderBottomColor: c.line }]}>
           <Pressable accessibilityRole="button" onPress={leave} style={styles.formButton}>
-            <Text style={{ color: c.accent, fontSize: 16 }}>Cancel</Text>
+            <Text style={{ color: c.accent, fontSize: 16 }}>{save ? 'Cancel' : 'Close'}</Text>
           </Pressable>
           <Text numberOfLines={1} accessibilityRole="header" style={[styles.formTitle, { color: c.ink }]}>{title}</Text>
-          <Pressable accessibilityRole="button" disabled={saveDisabled} accessibilityState={{ disabled: !!saveDisabled }} onPress={onSave} style={[styles.formButton, { alignItems: 'flex-end' }]}>
+          {save ? <Pressable accessibilityRole="button" disabled={saveDisabled} accessibilityState={{ disabled: !!saveDisabled }} onPress={onSave} style={[styles.formButton, { alignItems: 'flex-end' }]}>
             <Text style={{ color: saveDisabled ? c.muted : c.accent, fontSize: 16, fontWeight: '700' }}>{save}</Text>
-          </Pressable>
+          </Pressable> : <View style={styles.formButton} />}
         </View>
         <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={[styles.formBody, { paddingBottom: inset.bottom + 32 }]}>{children}</ScrollView>
       </KeyboardAvoidingView>
@@ -194,19 +176,16 @@ export const proOnly = (what: string) =>
   Alert.alert(`${what} is part of Pro`, "Pro isn't sold in the Android app yet. If you already have it, make sure you're signed in to the same account.");
 
 export const styles = StyleSheet.create({
-  header: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingRight: 12, paddingBottom: 8, borderBottomWidth: StyleSheet.hairlineWidth },
-  back: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center' },
-  title: { fontSize: 18, fontWeight: '700' },
-  headerButton: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 44, paddingHorizontal: 14, borderRadius: 22 },
-  sectionHead: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 4 },
-  card: { borderRadius: 12, overflow: 'hidden' },
-  line: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 52, paddingHorizontal: 14, paddingVertical: 8 },
+  sectionHead: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 18 },
+  card: { borderRadius: 22, overflow: 'hidden' },
+  line: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 54, paddingHorizontal: 18, paddingVertical: 9 },
   pill: { flexDirection: 'row', alignItems: 'center', gap: 5, borderWidth: 1, borderRadius: 999, paddingHorizontal: 9, paddingVertical: 3 },
-  segments: { flexDirection: 'row', borderRadius: 9, padding: 2 },
-  segment: { flex: 1, minHeight: 40, borderRadius: 7, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 2 },
+  segments: { flexDirection: 'row', borderRadius: 20, padding: 3 },
+  segment: { flex: 1, minHeight: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 2 },
   formHead: { flexDirection: 'row', alignItems: 'center', paddingBottom: 4, borderBottomWidth: StyleSheet.hairlineWidth },
   formButton: { minWidth: 84, minHeight: 48, justifyContent: 'center', paddingHorizontal: 16 },
   formTitle: { flex: 1, textAlign: 'center', fontSize: 17, fontWeight: '700' },
   formBody: { padding: 16, gap: 18, width: '100%', maxWidth: 560, alignSelf: 'center' },
-  body: { padding: 12, gap: 14, width: '100%', maxWidth: 560, alignSelf: 'center', paddingBottom: 88 },
+  toggle: { width: 58, height: 30, borderRadius: 15, padding: 2, justifyContent: 'center' },
+  knob: { width: 35, height: 26, borderRadius: 13, backgroundColor: '#fff' },
 });

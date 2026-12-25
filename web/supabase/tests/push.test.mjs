@@ -120,6 +120,52 @@ describe('coach joined', () => {
   });
 });
 
+describe('Android phones', () => {
+  const ANDROID = `cAp1t_aLs-9:${'APA91b-Xy_'.repeat(14)}`;
+  const registerAndroid = (user, token) =>
+    asUser(db, user, (d) => d.query(`select public.register_device_token($1, 'android', 'production', '1.0.0')`, [token]));
+
+  test('hear about a finalize alongside iPhones, by their exact token', async () => {
+    const s = await sharedTeam();
+    await registerAndroid(s.editor, ANDROID);
+    await db.query('delete from net.calls');
+    await finalize(s.owner, s.lineup);
+    const [c] = await calls();
+    assert.equal(c.body.tokens.length, 2);
+    assert.deepEqual(c.body.tokens.find((t) => t.platform), { token: ANDROID, env: 'production', platform: 'android' });
+    assert.deepEqual(c.body.tokens.find((t) => !t.platform), { token: s.editorToken, env: 'sandbox' }, 'iPhones as before');
+  });
+
+  test('unregister on sign-out, and only by the coach who has the phone', async () => {
+    const a = await createUser(db), b = await createUser(db);
+    const left = async () => (await db.query('select user_id from public.device_tokens where token = $1', [ANDROID])).rows;
+    await registerAndroid(a, ANDROID);
+    await asUser(db, b, (d) => d.query('select public.unregister_device_token($1)', [ANDROID]));
+    assert.equal((await left())[0].user_id, a);
+    await asUser(db, a, (d) => d.query('select public.unregister_device_token($1)', [ANDROID]));
+    assert.equal((await left()).length, 0);
+  });
+
+  test("an Android token isn't accepted as an iPhone's, or junk as an Android one", async () => {
+    const a = await createUser(db);
+    await assert.rejects(register(a, ANDROID), /Not a device token/);
+    await assert.rejects(registerAndroid(a, 'short'), /Not a device token/);
+    await assert.rejects(registerAndroid(a, `${ANDROID} <x>`), /Not a device token/);
+  });
+
+  test('replacing the functions kept their execute rights', async () => {
+    const { rows } = await db.query(`
+      select p.proname, r.rolname from pg_proc p cross join (values ('anon'), ('authenticated')) r(rolname)
+      where p.pronamespace = 'public'::regnamespace
+        and p.proname in ('send_push', 'register_device_token', 'unregister_device_token')
+        and has_function_privilege(r.rolname, p.oid, 'execute') order by 1, 2`);
+    assert.deepEqual(rows, [
+      { proname: 'register_device_token', rolname: 'authenticated' },
+      { proname: 'unregister_device_token', rolname: 'authenticated' },
+    ]);
+  });
+});
+
 describe('device tokens', () => {
   test('register, re-register, move to another account, unregister', async () => {
     const a = await createUser(db), b = await createUser(db);

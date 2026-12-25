@@ -2,6 +2,8 @@
 // licenses in public/fonts). iOS bundles the same files (Lineup Builder/Fonts)
 // so both platforms print the same glyphs.
 
+import { readFont } from './fontFile';
+
 export const FACES = {
   regular: 'Barlow-Regular',
   medium: 'Barlow-Medium',
@@ -23,9 +25,7 @@ let pending: Promise<FontFiles | null> | null = null;
 export function loadFontFiles(): Promise<FontFiles | null> {
   pending ??= Promise.all(
     (Object.keys(FACES) as Face[]).map(async (face) => {
-      const res = await fetch(`/fonts/${FACES[face]}.ttf`);
-      if (!res.ok) throw new Error(`${FACES[face]}.ttf: HTTP ${res.status}`);
-      return [face, await res.arrayBuffer()] as const;
+      return [face, await readFont(FACES[face])] as const;
     }),
   ).then(
     (entries) => Object.fromEntries(entries) as FontFiles,
