@@ -51,6 +51,7 @@
         }
       ],
       "expo-sqlite",
+      "./plugins/withConnectionPing",
       "@react-native-community/datetimepicker",
       [
         "expo-notifications",
