@@ -1,6 +1,6 @@
 import { emptyLineup, type Player } from '@/core/model';
 
-import { inningState, pickerRows } from '../spots';
+import { benchRowCount, columnWidth, inningState, pickerRows } from '../spots';
 
 const player = (id: string, positionPreferences: Player['positionPreferences'] = {}): Player =>
   ({ id, firstName: id, lastName: '', number: '', positionPreferences });
@@ -33,4 +33,17 @@ it('inningState', () => {
   expect(inningState(3, 9, 10)).toBe('partial');
   expect(inningState(9, 9, 10)).toBe('empty');
   expect(inningState(0, 9, 0)).toBe('empty');
+});
+
+it('benchRowCount fits the fullest bench', () => {
+  const l = emptyLineup(2);
+  expect(benchRowCount(l, active, 9)).toBe(1);
+  expect(benchRowCount(l, active, 2)).toBe(3);
+  l.innings[1].assignments = { never: 'Bench', holder: 'Bench', gone: 'Bench' };
+  expect(benchRowCount(l, active, 9)).toBe(2);
+});
+
+it('columnWidth shares the room, then stops shrinking', () => {
+  expect(columnWidth({ width: 324, count: 6, gap: 4, min: 46 })).toBe(50);
+  expect(columnWidth({ width: 300, count: 9, gap: 4, min: 46 })).toBe(46);
 });

@@ -38,3 +38,13 @@ export type InningState = 'done' | 'partial' | 'empty';
 
 export const inningState = (open: number, total: number, players: number): InningState =>
   open === 0 && players > 0 ? 'done' : open === total || players === 0 ? 'empty' : 'partial';
+
+/** Bench rows in the by-position table: enough for the fullest bench, and at least one. */
+export function benchRowCount(lineup: Lineup, active: Player[], fieldSpots: number): number {
+  const sitting = lineup.innings.map((inn) => active.filter((p) => inn.assignments[p.id] === 'Bench').length);
+  return Math.max(1, active.length - fieldSpots, ...sitting);
+}
+
+/** Each inning's width: an even share of the room (a gap before each), but never under `min`; past that the table scrolls. */
+export const columnWidth = ({ width, count, gap, min }: { width: number; count: number; gap: number; min: number }): number =>
+  Math.max(min, Math.floor((width - gap * count) / count));

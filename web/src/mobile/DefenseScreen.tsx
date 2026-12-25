@@ -1,9 +1,10 @@
-// Android: set the defense one inning at a time. Tap a spot to choose who plays
+// Android: set the defense, one inning at a time or in the summary table of the
+// whole game (SummaryGrid). Tap a spot to choose who plays
 // it, or a player on the bench to choose where they go. Choosing a player who's
 // already on the field swaps the two, as on iOS and the web. Uses the same
 // lineup state as the web (workbench/state), without its drag and drop.
 
-import { Check, CircleX, Lock, ShieldCheck, TriangleAlert, Zap } from 'lucide-react-native';
+import { Check, CircleX, List, Lock, ShieldCheck, Table2, TriangleAlert, Zap } from 'lucide-react-native';
 import { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
@@ -23,9 +24,10 @@ import { Dismissible, proOnly } from './parts';
 import { Screen, Tool } from './Screen';
 import { Sheet } from './Sheet';
 import { inningState, pickerRows } from './spots';
+import { QuickSetSheet, SummaryIssues, useSummary, type Cell } from './SummaryGrid';
 import { SaveTemplateForm, SaveTemplateRow } from './Templates';
 
-type Open = { kind: 'spot'; pos: FieldPosition } | { kind: 'player'; id: string } | { kind: 'issues' } | { kind: 'template' } | null;
+type Open = { kind: 'spot'; pos: FieldPosition } | { kind: 'player'; id: string } | { kind: 'cell'; cell: Cell } | { kind: 'issues' } | { kind: 'template' } | null;
 
 export function DefenseScreen({ editable, gateOf }: { editable: boolean; gateOf(f: ProFeature, ctx?: GateContext): GateState }) {
   const w = useWorkbench();
@@ -38,29 +40,38 @@ export function DefenseScreen({ editable, gateOf }: { editable: boolean; gateOf(
   const started = w.lineup.innings.some((inn) => Object.keys(inn.assignments).length > 0);
   const n = w.issues.length;
   const fill = gateOf('autofill');
+  const grid = w.defView === 'grid';
+  const summary = useSummary({ editable, gateOf, onCell: (cell) => setOpen({ kind: 'cell', cell }) });
 
   return (
     <>
-    <Screen title={`Inning ${w.inning + 1} Positions`} strip={<StatusStrip editable={editable} />} pinned={<InningStrip />}
-      beside={editable && fill !== 'pending' && w.players.length > 0 && (
+    <Screen key={w.defView} title={grid ? 'Position Summary' : `Inning ${w.inning + 1} Positions`} strip={<StatusStrip editable={editable} />} pinned={grid ? summary.head : <InningStrip />}
+      beside={!grid && editable && fill !== 'pending' && w.players.length > 0 && (
         <Pressable accessibilityRole="button" accessibilityLabel="Auto-Fill" onPress={() => (fill === 'open' ? w.autoFill() : proOnly('Auto-Fill'))}
           style={({ pressed }) => [styles.bolt, { opacity: pressed ? 0.5 : 1 }]}>
           <Zap size={27} color={fill === 'open' ? c.accent : C.gray3} fill={fill === 'open' ? c.accent : C.gray3} />
         </Pressable>
       )}
-      tools={started && (
+      tools={<>
+        <Tool label={grid ? 'By inning' : 'Position summary'} onPress={() => w.setDefView(grid ? 'field' : 'grid')}>
+          {grid ? <List size={25} color={c.accent} /> : <Table2 size={24} color={c.accent} />}
+        </Tool>
+        {started && (
         <Tool label={n ? `Fair play: ${plural(n, 'thing')} to check` : 'Fair play looks good'} onPress={() => (n ? setOpen({ kind: 'issues' }) : w.showToast('Fair play looks good'))}>
           {n ? <TriangleAlert size={25} color="#fff" fill={C.orange} /> : <ShieldCheck size={27} color="#fff" fill={C.green} />}
         </Tool>
-      )}>
+        )}
+      </>}>
       {w.players.length === 0 && <Notice>This team has no players yet. Add them on the Players tab.</Notice>}
       {w.fillNotes?.incompleteMessage && <Dismissible kind="warn" text={w.fillNotes.incompleteMessage} onPress={w.clearFillNotes} />}
       {w.fillNotes?.noticeMessage && <Dismissible text={w.fillNotes.noticeMessage} onPress={w.clearFillNotes} />}
+      {grid ? <>{summary.body}<SummaryIssues started={started} /></> : <>
       <Field editable={editable} onPick={(pos) => setOpen({ kind: 'spot', pos })} />
       <Group title="Bench" tag="BN" empty="Nobody on the bench" players={bench} editable={editable} onPick={(id) => setOpen({ kind: 'player', id })} />
       {away.length > 0 && (
         <Group title="Late arrival / early departure" tag="ABS" empty="" players={away} editable={editable} onPick={(id) => setOpen({ kind: 'player', id })} />
       )}
+      </>}
       {editable && started && (
         <Pressable accessibilityRole="button" onPress={() => w.edit((l) => clearPositions(l), 'All positions cleared')} style={({ pressed }) => [styles.clear, { borderColor: c.danger, backgroundColor: c.dangerSoft, opacity: pressed ? 0.6 : 1 }]}>
           <CircleX size={18} color={c.danger} />
@@ -70,6 +81,7 @@ export function DefenseScreen({ editable, gateOf }: { editable: boolean; gateOf(
       {editable && w.players.length > 0 && <SaveTemplateRow gateOf={gateOf} onOpen={() => setOpen({ kind: 'template' })} />}
       {open?.kind === 'spot' && <SpotSheet pos={open.pos} showPreferences={gateOf('player_preferences') === 'open'} onClose={close} />}
       {open?.kind === 'player' && w.byId.has(open.id) && <PlayerSheet player={w.byId.get(open.id)!} onClose={close} />}
+      {open?.kind === 'cell' && <QuickSetSheet cell={open.cell} showPreferences={gateOf('player_preferences') === 'open'} onClose={close} />}
       {open?.kind === 'issues' && <IssuesSheet onClose={close} />}
     </Screen>
     {open?.kind === 'template' && <SaveTemplateForm source={w.lineup} onClose={close} />}
@@ -247,7 +259,7 @@ function IssuesSheet({ onClose }: { onClose(): void }) {
   return (
     <Sheet title="To check" subtitle="Tap one to open its inning" onClose={onClose}>
       {w.issues.map((i) => (
-        <Pressable key={i.key} accessibilityRole="button" onPress={() => { onClose(); w.setInning(i.inning); }}
+        <Pressable key={i.key} accessibilityRole="button" onPress={() => { onClose(); w.showInning(i.inning); }}
           style={[styles.row, { borderTopColor: c.line, borderTopWidth: StyleSheet.hairlineWidth }]}>
           <TriangleAlert size={18} color={i.severity === 'red' ? c.danger : c.warn} />
           <View style={{ flex: 1 }}>

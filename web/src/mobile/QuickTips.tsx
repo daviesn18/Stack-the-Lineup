@@ -28,6 +28,7 @@ const TIPS: [tab: string, tips: string[]][] = [
   ]],
   ['Positions', [
     'Tap a player or an open spot to assign a position.',
+    'The table button at the top right shows every player and inning at once. Tap a cell to set it, for one inning or several.',
     'The bolt fills the open spots in the whole game.',
     'Late arrival or early departure? Keep the player in the order and mark them absent for the innings they miss.',
     'The icon at the top right lists everything open, doubled up, or against your fair play rules.',

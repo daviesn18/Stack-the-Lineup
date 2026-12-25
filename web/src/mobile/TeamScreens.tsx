@@ -8,7 +8,7 @@ import { Alert, BackHandler, Pressable, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { askForPush } from '@/data/push';
-import { canEdit, isOwner, isShared, ownerDisplayName } from '@/data/sharing';
+import { canEdit, isOwner, isShared } from '@/data/sharing';
 import { useTeam } from '@/data/teamStore';
 import { Notice, usePalette } from '@/ui/kit';
 import { Text } from '@/ui/text';
@@ -36,18 +36,20 @@ export function TeamScreens({ demo }: { demo?: boolean }) {
   // The web's screens, as the iPhone's tabs. A team opens on its lineup.
   const tab: Tab = w.screen === 'roster' ? 'players' : w.screen === 'stats' ? 'history' : w.screen === 'game' && w.step === 3 ? 'positions' : 'lineup';
   const log = tab === 'history' && gateOf('game_history') === 'open' ? w.gameLogs.find((g) => g.id === w.gameLogId) : undefined;
-  // Back: out of an archived game, then to the lineup, then to the team list.
-  const { go, goStep, openGameLog } = w;
+  // Back: out of an archived game or the summary table, then to the lineup, then to the team list.
+  const { go, goStep, openGameLog, setDefView } = w;
+  const inGrid = tab === 'positions' && w.defView === 'grid';
   const inLog = !!log;
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
       if (inLog) openGameLog(null);
+      else if (inGrid) setDefView('field');
       else if (tab !== 'lineup') goStep(2);
       else return false;
       return true;
     });
     return () => sub.remove();
-  }, [inLog, tab, goStep, openGameLog]);
+  }, [inLog, inGrid, tab, goStep, openGameLog, setDefView]);
   const shared = !demo && (!isOwner(w.access) || isShared(w.access));
   useEffect(() => { if (shared) void askForPush(); }, [shared]);
   const syncing = useAutoSync(editable);
@@ -59,7 +61,7 @@ export function TeamScreens({ demo }: { demo?: boolean }) {
     : { label: 'All teams', go: () => (router.canGoBack() ? router.back() : router.replace('/')) };
   const notices = (!editable || saveError || notice) ? (
     <View style={{ gap: 10 }}>
-      {!editable && <Notice>View only. {ownerDisplayName(w.access)} shared this team with you to see, not change.</Notice>}
+      {!editable && <Notice>You have view-only access</Notice>}
       {saveError && <Dismissible kind="error" text={saveErrorText(saveError)} onPress={dismissSaveError} />}
       {notice && <Dismissible text={notice} onPress={dismissNotice} />}
     </View>

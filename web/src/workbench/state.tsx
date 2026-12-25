@@ -87,6 +87,8 @@ export interface Workbench extends TeamData {
   place(pid: string, inning: number, pos: FieldPosition | null, via: AssignVia): void;
   /** Quick Set: the same placement across several innings at once. */
   placeMany(pid: string, innings: number[], pos: FieldPosition | null, via: AssignVia): void;
+  /** Takes whoever holds a field spot off it, in each of these innings. */
+  clearSpot(pos: FieldPosition, innings: number[]): void;
   /** A grid edit that would change a cell the default template filled, waiting on "Continue?" (iOS). */
   pendingOverride: { message: string; run(): void } | null;
   resolveOverride(go: boolean): void;
@@ -168,11 +170,11 @@ export function WorkbenchProvider({ children }: { children: ReactNode }) {
   }, [editLineup, lineup, showToast]);
 
   /** Runs a grid edit now, or after the coach agrees to override the default template. */
-  const guarded = (pid: string, innings: number[], pos: FieldPosition | null, run: () => void) => {
-    const found = innings.map((i) => [i, overrideOf(lineup, data!.templates, pid, i, pos)] as const).find(([, o]) => o);
+  const guarded = (moves: { pid: string; inning: number }[], pos: FieldPosition | null, run: () => void) => {
+    const found = moves.map((m) => ({ ...m, over: overrideOf(lineup, data!.templates, m.pid, m.inning, pos) })).find((m) => m.over);
     if (!found) { run(); return; }
     closeOverlays(); setDropKey(null);
-    setPendingOverride({ message: overrideMessage(found[1]!, found[0], pid, pos, derived.byId), run });
+    setPendingOverride({ message: overrideMessage(found.over!, found.inning, found.pid, pos, derived.byId), run });
   };
 
   const leave = (fn: () => void) => {
@@ -249,14 +251,18 @@ export function WorkbenchProvider({ children }: { children: ReactNode }) {
       if (discard && fn) { settingsDirty.current = false; fn(); }
     },
 
-    place: (pid, i, pos, via) => guarded(pid, [i], pos, () => {
+    place: (pid, i, pos, via) => guarded([{ pid, inning: i }], pos, () => {
       closeOverlays(); setDropKey(null); tally(`assign.${via}`); editLineup((l) => place(l, pid, i, pos));
     }),
-    placeMany: (pid, innings, pos, via) => guarded(pid, innings, pos, () => {
+    placeMany: (pid, innings, pos, via) => guarded(innings.map((inning) => ({ pid, inning })), pos, () => {
       closeOverlays(); setDropKey(null); tally(`assign.${via}`);
       if (innings.length > 1) signal('quickset.applied', { inningCount: innings.length });
       editLineup((l) => innings.reduce((acc, i) => place(acc, pid, i, pos), l));
     }),
+    clearSpot: (pos, innings) => {
+      const held = innings.flatMap((inning) => { const p = derived.holders[inning]?.get(pos); return p ? [{ pid: p.id, inning }] : []; });
+      guarded(held, null, () => { closeOverlays(); editLineup((l) => held.reduce((acc, m) => place(acc, m.pid, m.inning, null), l)); });
+    },
     pendingOverride,
     resolveOverride: (go) => {
       const run = pendingOverride?.run;
