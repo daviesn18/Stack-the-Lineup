@@ -74,7 +74,8 @@ export function TeamScreens({ demo }: { demo?: boolean }) {
         {tab === 'history' && (log ? <GameLogScreen key={log.id} log={log} editable={editable} gateOf={gateOf} /> : <SeasonScreen gateOf={gateOf} />)}
       </ScreenContext.Provider>
       <TabBar tab={tab} onTab={(t) => (t === 'players' ? go('roster') : t === 'history' ? go('stats') : goStep(t === 'positions' ? 3 : 2))} />
-      {w.toast && (
+      {/* Never “Saved” beside the notice that it wasn't. */}
+      {w.toast && (w.toast.before || !saveError) && (
         <View accessibilityLiveRegion="polite" style={[styles.toast, { bottom: inset.bottom + TAB_SPACE + (tab === 'lineup' && w.players.length > 0 ? FOOTER_H : 0) }]}>
           <Text style={styles.toastText}>{w.toast.text}</Text>
           {w.toast.before && (

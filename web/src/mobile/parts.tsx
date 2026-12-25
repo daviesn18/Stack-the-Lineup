@@ -102,19 +102,19 @@ export function TierPill({ tier, children }: { tier: PositionPreferenceTier; chi
 }
 
 /** One of a few choices. `look` colors the chosen one. */
-export function Segmented<T extends string | undefined>({ label, value, options, onChange, look }: {
-  label: string; value: T; options: readonly (readonly [T, string])[]; onChange(v: T): void; look?(v: T): { bg: string; fg: string } | undefined;
+export function Segmented<T extends string | undefined>({ label, value, options, disabled, onChange, look }: {
+  label: string; value: T; options: readonly (readonly [T, string])[]; disabled?: boolean; onChange(v: T): void; look?(v: T): { bg: string; fg: string } | undefined;
 }) {
   const c = usePalette();
   return (
-    <View accessibilityRole="radiogroup" accessibilityLabel={label} style={[styles.segments, { backgroundColor: c.line }]}>
+    <View accessibilityRole="radiogroup" accessibilityLabel={label} style={[styles.segments, { backgroundColor: c.line }, disabled && { opacity: 0.45 }]}>
       {options.map(([v, text]) => {
         const on = v === value;
         const tint = on ? look?.(v) : undefined;
         return (
-          <Pressable key={text} accessibilityRole="radio" accessibilityState={{ checked: on }} accessibilityLabel={`${label}: ${text}`} onPress={() => onChange(v)}
+          <Pressable key={text} accessibilityRole="radio" accessibilityState={{ checked: on, disabled: !!disabled }} accessibilityLabel={`${label}: ${text}`} disabled={disabled} onPress={() => onChange(v)}
             style={[styles.segment, on && { backgroundColor: tint?.bg ?? c.surface }]}>
-            <Text numberOfLines={1} maxFontSizeMultiplier={1.2} style={{ color: tint?.fg ?? (on ? c.ink : c.muted), fontSize: options.length > 4 ? 11.5 : 14, fontWeight: on ? '700' : '500' }}>{text}</Text>
+            <Text numberOfLines={1} maxFontSizeMultiplier={1.2} style={{ color: tint?.fg ?? (on ? c.ink : c.muted), fontSize: options.length > 4 && options.some(([, t]) => t.length > 3) ? 11.5 : 14, fontWeight: on ? '700' : '500' }}>{text}</Text>
           </Pressable>
         );
       })}

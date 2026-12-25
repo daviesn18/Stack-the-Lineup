@@ -2,7 +2,7 @@
 // a GameChanger CSV.
 
 import * as DocumentPicker from 'expo-document-picker';
-import { ChevronDown, ChevronRight, ClipboardList, FileDown, Search, UserPlus, Users } from 'lucide-react-native';
+import { ChevronDown, ChevronRight, ChevronUp, ClipboardList, FileDown, Search, UserPlus, Users } from 'lucide-react-native';
 import { useState } from 'react';
 import { useRouter } from 'expo-router';
 import { Pressable, StyleSheet, View } from 'react-native';
@@ -18,18 +18,20 @@ import { plural } from '@/workbench/gameStatus';
 import type { GateState, ProFeature } from '@/workbench/proGate';
 import { parseRosterList } from '@/workbench/rosterList';
 import { useWorkbench } from '@/workbench/state';
+import { draftFromTeam, railStatus } from '@/workbench/teamSettings';
 import { playerAvatar, TIER_STYLE } from '@/workbench/theme';
 
 import { CoachesForm } from './CoachesForm';
-import { Dismissible, Form, Line, Section, ToggleLine, useCanSave } from './parts';
+import { Dismissible, Form, Line, Pill, Section, ToggleLine, useCanSave } from './parts';
 import { PlayerForm } from './PlayerForm';
 import { Screen } from './Screen';
 import { Sheet } from './Sheet';
+import { TeamSettingsForm } from './TeamSettings';
 
 const byLastName = (a: Player, b: Player) =>
   a.lastName.localeCompare(b.lastName, undefined, { sensitivity: 'base' }) || a.firstName.localeCompare(b.firstName, undefined, { sensitivity: 'base' });
 
-type RosterOpen = 'import' | 'paste' | { csv: ImportedPlayer[] } | { player: string } | 'new' | null;
+type RosterOpen = 'import' | 'paste' | { csv: ImportedPlayer[] } | { player: string } | 'new' | 'settings' | null;
 
 export function RosterScreen({ editable, gateOf }: { editable: boolean; gateOf(f: ProFeature): GateState }) {
   const [open, setOpen] = useState<RosterOpen>(null);
@@ -59,9 +61,11 @@ export function RosterScreen({ editable, gateOf }: { editable: boolean; gateOf(f
   };
   const editing = open && typeof open === 'object' && 'player' in open ? w.byId.get(open.player) : undefined;
 
+  // Forms sit outside the scroll view, or the first tap with the keyboard up is lost.
   return (
+    <>
     <Screen title="Players">
-      <TeamCard gateOf={gateOf} />
+      <TeamCard gateOf={gateOf} onSettings={() => setOpen('settings')} />
       {editable && (
         <Section>
           <Line first onPress={() => setOpen('import')}>
@@ -86,6 +90,7 @@ export function RosterScreen({ editable, gateOf }: { editable: boolean; gateOf(f
           {shown.map((p, i) => <PlayerRow key={p.id} p={p} first={i === 0} prefs={prefs} onPress={editable ? () => setOpen({ player: p.id }) : undefined} />)}
         </Section>
       )}
+    </Screen>
 
       {open === 'import' && (
         <Sheet title="Add players" onClose={close}>
@@ -116,23 +121,35 @@ export function RosterScreen({ editable, gateOf }: { editable: boolean; gateOf(f
       {open && typeof open === 'object' && 'csv' in open && <CsvForm players={open.csv} onClose={close} />}
       {open === 'new' && <PlayerForm gateOf={gateOf} onClose={close} />}
       {editing && <PlayerForm key={editing.id} player={editing} gateOf={gateOf} onClose={close} />}
-    </Screen>
+      {open === 'settings' && <TeamSettingsForm onClose={close} />}
+    </>
   );
 }
 
-/** Which team this is, the way to the others, and who coaches it. */
-function TeamCard({ gateOf }: { gateOf(f: ProFeature): GateState }) {
+/** Which team this is, its settings, the way to the others, and who coaches it. */
+function TeamCard({ gateOf, onSettings }: { gateOf(f: ProFeature): GateState; onSettings(): void }) {
   const w = useWorkbench();
   const c = usePalette();
   const router = useRouter();
   const [coaches, setCoaches] = useState(false);
+  const [setup, setSetup] = useState(false);
+  const status = railStatus(draftFromTeam(w.team));
+  const name = w.team.name || 'Untitled team';
+  const Chevron = setup ? ChevronUp : ChevronDown;
   const others = w.access.coaches.length;
   const who = !isOwner(w.access) ? `Shared by ${ownerDisplayName(w.access)}` : others ? `You and ${others} ${others === 1 ? 'assistant' : 'assistants'}` : 'Invite an assistant';
   return (
     <Section>
       <View style={styles.team}>
-        <View style={[styles.color, { backgroundColor: `#${w.team.colorHex}`, borderColor: c.line }]} />
-        <Text numberOfLines={1} style={{ flex: 1, color: c.ink, fontSize: 20, fontWeight: '700', letterSpacing: -0.3 }}>{w.team.name || 'Untitled team'}</Text>
+        <Pressable accessibilityRole="button" accessibilityLabel={`${name}, team settings`} onPress={onSettings} style={({ pressed }) => [styles.teamName, { opacity: pressed ? 0.5 : 1 }]}>
+          <View style={[styles.color, { backgroundColor: `#${w.team.colorHex}`, borderColor: c.line }]} />
+          <View style={{ flex: 1 }}>
+            <Text numberOfLines={1} style={{ color: c.ink, fontSize: 20, fontWeight: '700', letterSpacing: -0.3 }}>{name}</Text>
+            <Text style={{ color: c.muted, fontSize: 14 }}>Team settings</Text>
+          </View>
+          <ChevronRight size={20} color={c.muted} />
+        </Pressable>
+        <View style={{ width: StyleSheet.hairlineWidth, height: 32, backgroundColor: c.line }} />
         <Pressable accessibilityRole="button" accessibilityLabel="Switch team" hitSlop={14} onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))}>
           <Text style={{ color: c.accent, fontSize: 16, fontWeight: '500' }}>Switch</Text>
         </Pressable>
@@ -143,6 +160,18 @@ function TeamCard({ gateOf }: { gateOf(f: ProFeature): GateState }) {
         <Text numberOfLines={1} style={{ flex: 1, textAlign: 'right', color: c.muted, fontSize: 15 }}>{who}</Text>
         <ChevronRight size={20} color={c.muted} />
       </Line>
+      <Pressable accessibilityRole="button" accessibilityLabel="Team setup" accessibilityState={{ expanded: setup }} onPress={() => setSetup(!setup)}
+        style={[styles.setup, { borderTopColor: c.line }]}>
+        <Text style={{ color: c.muted, fontSize: 15, fontWeight: '500' }}>Team setup</Text>
+        <Chevron size={18} color={c.muted} />
+      </Pressable>
+      {setup && (
+        <View style={styles.pills}>
+          <Pill text={`${w.team.gameInningCount} innings`} color="teal" />
+          <Pill text={`Fair play: ${status.fair}`} color={status.fair === 'Paused' ? 'gray' : 'green'} />
+          <Pill text={`Pitching: ${status.pitch}`} color={status.pitch === 'Paused' ? 'gray' : 'green'} />
+        </View>
+      )}
       {coaches && <CoachesForm gateOf={gateOf} onClose={() => setCoaches(false)} />}
     </Section>
   );
@@ -261,7 +290,10 @@ function CsvForm({ players, onClose }: { players: ImportedPlayer[]; onClose(): v
 
 const styles = StyleSheet.create({
   search: { flexDirection: 'row', alignItems: 'center', gap: 8, borderRadius: 22, paddingHorizontal: 16 },
-  team: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingHorizontal: 18, paddingVertical: 16 },
+  team: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingHorizontal: 18, paddingVertical: 8 },
+  teamName: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 56 },
+  setup: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, minHeight: 48, borderTopWidth: StyleSheet.hairlineWidth },
+  pills: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, paddingHorizontal: 18, paddingBottom: 16 },
   color: { width: 32, height: 32, borderRadius: 16, borderWidth: 1 },
   addIcon: { width: 34, height: 34, borderRadius: 9, alignItems: 'center', justifyContent: 'center' },
   number: { borderRadius: 6, paddingHorizontal: 7, paddingVertical: 2 },
