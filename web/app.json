@@ -12,6 +12,7 @@
     },
     "android": {
       "package": "com.stackthelineup.app",
+      "googleServicesFile": "./google-services.json",
       "adaptiveIcon": {
         "backgroundColor": "#18264F",
         "foregroundImage": "./assets/images/android-icon-foreground.png"
