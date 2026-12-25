@@ -51,6 +51,11 @@ export function clearPositions(l: Lineup, inningCount = l.innings.length): Lineu
   return { ...rest, innings: Array.from({ length: inningCount }, () => ({ assignments: {} })) };
 }
 
+/** Empties one inning; the rest of the game keeps its positions. */
+export function clearInning(l: Lineup, inning: number): Lineup {
+  return revertToDraft(withInnings(l, l.innings.map((inn, i) => (i === inning ? { assignments: {} } : inn))));
+}
+
 export function toggleAbsent(l: Lineup, playerID: PlayerID): Lineup {
   const base = revertToDraft(l);
   if (base.absentPlayerIDs.includes(playerID)) {

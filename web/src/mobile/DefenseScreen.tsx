@@ -6,11 +6,11 @@
 
 import { Check, CircleX, List, Lock, ShieldCheck, Table2, TriangleAlert, Zap } from 'lucide-react-native';
 import { useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Alert, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 
 import { openPositions } from '@/core/fairPlay';
-import { clearPositions, finalize, reopen } from '@/core/lineupOps';
+import { clearInning, clearPositions, finalize, reopen } from '@/core/lineupOps';
 import { isInfield, POSITION_NAMES, type FieldPosition, type Player } from '@/core/model';
 import { isOwner, ownerDisplayName } from '@/data/sharing';
 import { Notice, usePalette } from '@/ui/kit';
@@ -20,6 +20,7 @@ import type { GateContext, GateState, ProFeature } from '@/workbench/proGate';
 import { useWorkbench } from '@/workbench/state';
 import { badgeColor, C, TIER_STYLE } from '@/workbench/theme';
 
+import { AutoFillSheet } from './AutoFillSheet';
 import { Dismissible, proOnly } from './parts';
 import { Screen, Tool } from './Screen';
 import { Sheet } from './Sheet';
@@ -29,7 +30,7 @@ import { PitcherSheet, usePitchRules, usePlace } from './Pitching';
 import { PickName, QuickSetSheet, SummaryIssues, useSummary, type Cell } from './SummaryGrid';
 import { SaveTemplateForm, SaveTemplateRow } from './Templates';
 
-type Open = { kind: 'spot'; pos: FieldPosition } | { kind: 'player'; id: string } | { kind: 'cell'; cell: Cell } | { kind: 'pitcher'; id: string } | { kind: 'issues' } | { kind: 'template' } | null;
+type Open = { kind: 'spot'; pos: FieldPosition } | { kind: 'player'; id: string } | { kind: 'cell'; cell: Cell } | { kind: 'pitcher'; id: string } | { kind: 'issues' } | { kind: 'template' } | { kind: 'fill' } | null;
 
 export function DefenseScreen({ editable, gateOf }: { editable: boolean; gateOf(f: ProFeature, ctx?: GateContext): GateState }) {
   const w = useWorkbench();
@@ -43,13 +44,33 @@ export function DefenseScreen({ editable, gateOf }: { editable: boolean; gateOf(
   const n = w.issues.length;
   const fill = gateOf('autofill');
   const grid = w.defView === 'grid';
-  const summary = useSummary({ editable, gateOf, onCell: (cell) => setOpen({ kind: 'cell', cell }), onPitcher: (id) => setOpen({ kind: 'pitcher', id }) });
+  const summary = useSummary({ editable, gateOf, onCell: (cell) => setOpen({ kind: 'cell', cell }), onPitcher: (id) => setOpen({ kind: 'pitcher', id }), onFill: () => setOpen({ kind: 'fill' }) });
+
+  const clearAll = () => w.edit((l) => clearPositions(l), 'All positions cleared', 10_000);
+  const clear = () => {
+    const here = w.inning;
+    const others = w.lineup.innings.some((inn, i) => i !== here && Object.keys(inn.assignments).length > 0);
+    // The summary shows the whole game, so there's no one inning to offer.
+    if (grid || !Object.keys(w.lineup.innings[here]?.assignments ?? {}).length) {
+      Alert.alert('Clear all positions?', 'Every inning will be emptied.', [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Clear', style: 'destructive', onPress: clearAll },
+      ]);
+      return;
+    }
+    const one = { text: `Inning ${here + 1} only`, onPress: () => w.edit((l) => clearInning(l, here), `Inning ${here + 1} cleared`, 10_000) };
+    Alert.alert('Clear positions?', others ? `Clear inning ${here + 1}, or the whole game.` : `Inning ${here + 1} will be emptied.`, [
+      { text: 'Cancel', style: 'cancel' },
+      ...(others ? [{ text: 'All innings', onPress: clearAll }] : []),
+      one,
+    ]);
+  };
 
   return (
     <>
     <Screen key={w.defView} title={grid ? 'Position Summary' : `Inning ${w.inning + 1} Positions`} strip={<StatusStrip editable={editable} />} pinned={grid ? summary.head : <InningStrip />}
       beside={!grid && editable && fill !== 'pending' && w.players.length > 0 && (
-        <Pressable accessibilityRole="button" accessibilityLabel="Auto-Fill" onPress={() => (fill === 'open' ? w.autoFill() : proOnly('Auto-Fill'))}
+        <Pressable accessibilityRole="button" accessibilityLabel="Auto-Fill" onPress={() => (fill === 'open' ? setOpen({ kind: 'fill' }) : proOnly('Auto-Fill'))}
           style={({ pressed }) => [styles.bolt, { opacity: pressed ? 0.5 : 1 }]}>
           <Zap size={27} color={fill === 'open' ? c.accent : C.gray3} fill={fill === 'open' ? c.accent : C.gray3} />
         </Pressable>
@@ -65,7 +86,7 @@ export function DefenseScreen({ editable, gateOf }: { editable: boolean; gateOf(
         )}
       </>}>
       {w.players.length === 0 && <Notice>This team has no players yet. Add them on the Players tab.</Notice>}
-      {w.fillNotes?.incompleteMessage && <Dismissible kind="warn" text={w.fillNotes.incompleteMessage} onPress={w.clearFillNotes} />}
+      {w.fillNotes?.incompleteMessage && <Dismissible kind="warn" text={w.fillNotes.incompleteMessage.replaceAll('Roster tab', 'Players tab')} onPress={w.clearFillNotes} />}
       {w.fillNotes?.noticeMessage && <Dismissible text={w.fillNotes.noticeMessage} onPress={w.clearFillNotes} />}
       {grid ? <>{summary.body}<SummaryIssues started={started} /></> : <>
       <Field editable={editable} onPick={(pos) => setOpen({ kind: 'spot', pos })} />
@@ -75,7 +96,7 @@ export function DefenseScreen({ editable, gateOf }: { editable: boolean; gateOf(
       )}
       </>}
       {editable && started && (
-        <Pressable accessibilityRole="button" onPress={() => w.edit((l) => clearPositions(l), 'All positions cleared')} style={({ pressed }) => [styles.clear, { borderColor: c.danger, backgroundColor: c.dangerSoft, opacity: pressed ? 0.6 : 1 }]}>
+        <Pressable accessibilityRole="button" onPress={clear} style={({ pressed }) => [styles.clear, { borderColor: c.danger, backgroundColor: c.dangerSoft, opacity: pressed ? 0.6 : 1 }]}>
           <CircleX size={18} color={c.danger} />
           <Text style={{ color: c.danger, fontSize: 16, fontWeight: '600' }}>Clear positions</Text>
         </Pressable>
@@ -87,6 +108,7 @@ export function DefenseScreen({ editable, gateOf }: { editable: boolean; gateOf(
       {open?.kind === 'pitcher' && w.byId.has(open.id) && <PitcherSheet player={w.byId.get(open.id)!} onClose={close} />}
       {open?.kind === 'issues' && <IssuesSheet onClose={close} />}
     </Screen>
+    {open?.kind === 'fill' && <AutoFillSheet wholeGame={grid} onClose={close} />}
     {open?.kind === 'template' && <SaveTemplateForm source={w.lineup} onClose={close} />}
     </>
   );

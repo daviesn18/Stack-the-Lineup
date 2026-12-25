@@ -1,6 +1,6 @@
 import { emptyLineup, type Player } from '@/core/model';
 
-import { benchRowCount, columnWidth, inningState, pickerRows } from '../spots';
+import { benchRowCount, columnWidth, defaultLastInning, inningState, pickerRows } from '../spots';
 
 const player = (id: string, positionPreferences: Player['positionPreferences'] = {}): Player =>
   ({ id, firstName: id, lastName: '', number: '', positionPreferences });
@@ -46,4 +46,14 @@ it('benchRowCount fits the fullest bench', () => {
 it('columnWidth shares the room, then stops shrinking', () => {
   expect(columnWidth({ width: 324, count: 6, gap: 4, min: 46 })).toBe(50);
   expect(columnWidth({ width: 300, count: 9, gap: 4, min: 46 })).toBe(46);
+});
+
+it('defaultLastInning stops at the last inning in use, or one short of an empty game', () => {
+  expect(defaultLastInning(emptyLineup(7), () => true)).toBe(5);
+  expect(defaultLastInning(emptyLineup(1), () => true)).toBe(0);
+  const l = emptyLineup(7);
+  l.innings[2].assignments = { plain: 'C' };
+  expect(defaultLastInning(l, (i) => i === 1)).toBe(2);
+  // Innings 1 to 3 are full, so offer the rest of the game.
+  expect(defaultLastInning(l, (i) => i > 2)).toBe(6);
 });

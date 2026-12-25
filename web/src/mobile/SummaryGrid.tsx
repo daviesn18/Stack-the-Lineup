@@ -33,8 +33,8 @@ const MAX_W = 560;
 const BIG = 1.2;
 
 /** The table in two parts: what stays under the title, and what scrolls. */
-export function useSummary({ editable, gateOf, onCell, onPitcher }: {
-  editable: boolean; gateOf(f: ProFeature, ctx?: GateContext): GateState; onCell(cell: Cell): void; onPitcher(pid: string): void;
+export function useSummary({ editable, gateOf, onCell, onPitcher, onFill }: {
+  editable: boolean; gateOf(f: ProFeature, ctx?: GateContext): GateState; onCell(cell: Cell): void; onPitcher(pid: string): void; onFill(): void;
 }): { head: ReactNode; body: ReactNode } {
   const w = useWorkbench();
   const c = usePalette();
@@ -54,7 +54,7 @@ export function useSummary({ editable, gateOf, onCell, onPitcher }: {
     <View style={styles.head}>
       <Segmented label="View" value={mode} options={[['player', 'By player'], ['position', 'By position'], ['pitching', 'Pitching']] as const} onChange={(m) => { x.setValue(0); setMode(m); }} />
       {mode !== 'pitching' && editable && fill !== 'pending' && w.active.length > 0 && (
-        <Pressable accessibilityRole="button" onPress={() => (fill === 'open' ? w.autoFill() : proOnly('Auto-Fill'))}
+        <Pressable accessibilityRole="button" onPress={() => (fill === 'open' ? onFill() : proOnly('Auto-Fill'))}
           style={({ pressed }) => [styles.fill, { backgroundColor: fill === 'open' ? c.accent : C.gray1, opacity: pressed ? 0.7 : 1 }]}>
           <Zap size={16} color="#fff" fill="#fff" />
           <Text style={{ color: '#fff', fontSize: 15, fontWeight: '600' }}>Auto-Fill open positions</Text>

@@ -30,7 +30,7 @@ const TIPS: [tab: string, tips: string[]][] = [
     'Tap a player or an open spot to assign a position.',
     'The table button at the top right shows every player and inning at once. Tap a cell to set it, for one inning or several.',
     'With pitching rules on, Pitching in the table shows who can throw, who has to rest and how many pitches they have left.',
-    'The bolt fills the open spots in the whole game.',
+    'The bolt fills open spots, in one inning or several. Add an instruction like "Jake pitches innings 1 to 2" and it follows that.',
     'Late arrival or early departure? Keep the player in the order and mark them absent for the innings they miss.',
     'The icon at the top right lists everything open, doubled up, or against your fair play rules.',
     'Save as template keeps this lineup for next week. Lock the spots you want repeated and leave the rest open.',

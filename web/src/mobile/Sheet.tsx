@@ -2,7 +2,7 @@
 // button closes it.
 
 import type { ReactNode } from 'react';
-import { Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { KeyboardAvoidingView, Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { usePalette } from '@/ui/kit';
@@ -13,7 +13,7 @@ export function Sheet({ title, subtitle, done = 'Cancel', onClose, children }: {
   const inset = useSafeAreaInsets();
   return (
     <Modal transparent animationType="slide" onRequestClose={onClose} statusBarTranslucent navigationBarTranslucent>
-      <View style={styles.fill}>
+      <KeyboardAvoidingView behavior="padding" style={styles.fill}>
         <Pressable style={styles.backdrop} onPress={onClose} accessibilityRole="button" accessibilityLabel="Close" />
         <View style={[styles.panel, { backgroundColor: c.surface, paddingBottom: inset.bottom + 8 }]}>
           <View style={styles.head}>
@@ -25,9 +25,9 @@ export function Sheet({ title, subtitle, done = 'Cancel', onClose, children }: {
               <Text style={{ color: c.accent, fontSize: 16, fontWeight: '600' }}>{done}</Text>
             </Pressable>
           </View>
-          <ScrollView contentContainerStyle={{ paddingBottom: 8 }}>{children}</ScrollView>
+          <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: 8 }}>{children}</ScrollView>
         </View>
-      </View>
+      </KeyboardAvoidingView>
     </Modal>
   );
 }

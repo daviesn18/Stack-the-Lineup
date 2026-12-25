@@ -7,7 +7,7 @@ import {
   createContext, useCallback, useContext, useMemo, useRef, useState, type DragEvent, type ReactNode,
 } from 'react';
 
-import { runAutoFill, type AutoFillOutcome } from '@/core/autofillCoordinator';
+import { runAutoFill, type AutoFillOutcome, type FillScope } from '@/core/autofillCoordinator';
 import { activeFieldPositions, activePlayers, openPositions } from '@/core/fairPlay';
 import { completeBattingOrder, displayPlayers, gridNames, moveBatter, place, unbench } from '@/core/lineupOps';
 import { POSITION_NAMES, type FieldPosition, type Lineup, type LineupTemplate, type Player } from '@/core/model';
@@ -58,6 +58,8 @@ export interface Workbench extends TeamData {
   prompt: string; setPrompt(p: string): void;
   /** Fills every open spot in every inning; toasts with Undo. */
   autoFill(): void;
+  /** Auto-Fill for one inning, or innings 1 through N (the phone's choices). */
+  fillScope(scope: FillScope): void;
   /** The last Auto-Fill's notes (couldn't fill, or instructions it skipped). */
   fillNotes: AutoFillOutcome | null; clearFillNotes(): void;
 
@@ -182,6 +184,31 @@ export function WorkbenchProvider({ children }: { children: ReactNode }) {
     else fn();
   };
 
+  const fillOpen = (scope: FillScope, done?: string) => {
+    closeOverlays();
+    // Innings with open spots put their bench back in play, so Auto-Fill can rebalance around an absence.
+    const short = lineup.innings.map((_, i) => i).filter((i) => (scope.kind === 'inning' ? i === scope.inning : i <= scope.inning)
+      && openPositions(lineup, i, players, team.fairPlayConfig).length > 0);
+    const outcome = runAutoFill({
+      scope, prompt,
+      lineup: unbench(lineup, short), players, config: team.fairPlayConfig, pitchingConfig: team.pitchingConfig, gameLogs,
+    });
+    setFillNotes(outcome.incompleteMessage || outcome.noticeMessage ? outcome : null);
+    if (outcome.promptUse) {
+      // The web has no on-device model, so the source is always the deterministic parser.
+      signal('autofill.nl_prompt_used', {
+        source: 'deterministic', constraintCount: outcome.promptUse.constraintCount, patternRule: outcome.promptUse.benchPairing,
+      });
+    }
+    signal('autofill.used', { mode: scope.kind === 'inning' ? 'inning' : 'range', filledCount: outcome.filledCount, unfilledCount: outcome.unfilledCount });
+    if (outcome.filledCount === 0) {
+      showToast(outcome.unfilledCount ? 'No open spots could be filled' : 'Nothing to fill: every position is covered');
+      return;
+    }
+    // 10s, as on iOS: a whole-game fill is the edit most worth a second look.
+    edit(() => outcome.lineup, done ?? outcome.undoMessage, 10_000);
+  };
+
   const wb: Workbench = {
     ...data!,
     ...derived,
@@ -196,27 +223,9 @@ export function WorkbenchProvider({ children }: { children: ReactNode }) {
     showInning: (i) => leave(() => { closeOverlays(); setScreen('game'); setStep(3); setDefView('field'); setInning(i); }),
 
     prompt, setPrompt,
-    autoFill: () => {
-      closeOverlays();
-      // Innings with open spots put their bench back in play, so Auto-Fill can rebalance around an absence.
-      const short = lineup.innings.map((_, i) => i).filter((i) => openPositions(lineup, i, players, team.fairPlayConfig).length > 0);
-      const outcome = runAutoFill({
-        scope: { kind: 'through', inning: lineup.innings.length - 1 }, prompt,
-        lineup: unbench(lineup, short), players, config: team.fairPlayConfig, pitchingConfig: team.pitchingConfig, gameLogs,
-      });
-      setFillNotes(outcome.incompleteMessage || outcome.noticeMessage ? outcome : null);
-      if (outcome.promptUse) {
-        // The web has no on-device model, so the source is always the deterministic parser.
-        signal('autofill.nl_prompt_used', {
-          source: 'deterministic', constraintCount: outcome.promptUse.constraintCount, patternRule: outcome.promptUse.benchPairing,
-        });
-      }
-      signal('autofill.used', { mode: 'range', filledCount: outcome.filledCount, unfilledCount: outcome.unfilledCount });
-      if (outcome.filledCount === 0) { showToast('Nothing to fill: every position is covered'); return; }
-      const n = activePlayers(lineup, players).length;
-      // 10s, as on iOS: a whole-game fill is the edit most worth a second look.
-      edit(() => outcome.lineup, `Filled ${lineup.innings.length} innings for ${n} players`, 10_000);
-    },
+    autoFill: () => fillOpen({ kind: 'through', inning: lineup.innings.length - 1 },
+      `Filled ${lineup.innings.length} innings for ${activePlayers(lineup, players).length} players`),
+    fillScope: (scope) => fillOpen(scope),
     fillNotes, clearFillNotes: () => setFillNotes(null),
 
     picker,

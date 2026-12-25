@@ -48,3 +48,14 @@ export function benchRowCount(lineup: Lineup, active: Player[], fieldSpots: numb
 /** Each inning's width: an even share of the room (a gap before each), but never under `min`; past that the table scrolls. */
 export const columnWidth = ({ width, count, gap, min }: { width: number; count: number; gap: number; min: number }): number =>
   Math.max(min, Math.floor((width - gap * count) / count));
+
+/**
+ * Where a range fill stops by default: the last inning with anyone in it, or all
+ * but the last inning of an empty game (the iPhone's rule). When every inning up
+ * to there is already full, the whole game, so the button always has work to do.
+ */
+export const defaultLastInning = (lineup: Lineup, hasOpen: (inning: number) => boolean): number => {
+  const used = lineup.innings.map((inn) => Object.keys(inn.assignments).length > 0).lastIndexOf(true);
+  if (used < 0) return Math.max(0, lineup.innings.length - 2);
+  return lineup.innings.slice(0, used + 1).some((_, i) => hasOpen(i)) ? used : lineup.innings.length - 1;
+};
