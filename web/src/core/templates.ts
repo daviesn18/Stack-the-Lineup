@@ -237,3 +237,25 @@ export const templateNameForLog = (log: GameLog) =>
 /** Whether applying a template would replace something (iOS currentGameHasLineup). */
 export const lineupHasContent = (l: Lineup) =>
   l.battingOrder.length > 0 || l.innings.some((inn) => Object.values(inn.assignments).some((p) => !isNonFielding(p)));
+
+/** What applying a template wipes, for the question before it does (iOS TemplatePickerView.overwriteMessage). */
+export function overwriteMessage(l: Lineup, name: string): string {
+  const hasPositions = l.innings.some((inn) => Object.values(inn.assignments).some((p) => p !== 'Bench' && p !== 'ABS'));
+  const existing = hasPositions
+    ? 'Your current game already has a batting order and players assigned to positions.'
+    : 'Your current game already has a batting order.';
+  const replaced = hasPositions
+    ? `Applying “${name}” clears every position you've assigned and replaces the batting order.`
+    : `Applying “${name}” replaces it.`;
+  return `${existing} ${replaced} Only the template's locked assignments are filled in. The rest of the field is unassigned.`;
+}
+
+/** Explains "Use for every new game" while saving, naming the default it would replace (iOS defaultFooter). */
+export function defaultTemplateHelp(lockCount: number, on: boolean, currentDefault: string | undefined, name: string): string {
+  if (!lockCount) return 'Lock at least one cell below to use this template for every new game.';
+  if (!on) return 'Fills in these locked assignments whenever you start a new game. You can still change any of them game by game.';
+  if (currentDefault !== undefined && currentDefault !== name) {
+    return `These locked assignments will fill in automatically when you start a new game, replacing “${currentDefault}” as your default template.`;
+  }
+  return 'These locked assignments will fill in automatically when you start a new game. Your batting order carries over from the previous game as usual.';
+}

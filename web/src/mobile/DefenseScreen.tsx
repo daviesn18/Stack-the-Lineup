@@ -15,7 +15,7 @@ import { isOwner, ownerDisplayName } from '@/data/sharing';
 import { Notice, usePalette } from '@/ui/kit';
 import { Text } from '@/ui/text';
 import { plural } from '@/workbench/gameStatus';
-import type { GateState, ProFeature } from '@/workbench/proGate';
+import type { GateContext, GateState, ProFeature } from '@/workbench/proGate';
 import { useWorkbench } from '@/workbench/state';
 import { badgeColor, C, TIER_STYLE } from '@/workbench/theme';
 
@@ -23,10 +23,11 @@ import { Dismissible, proOnly } from './parts';
 import { Screen, Tool } from './Screen';
 import { Sheet } from './Sheet';
 import { inningState, pickerRows } from './spots';
+import { SaveTemplateForm, SaveTemplateRow } from './Templates';
 
-type Open = { kind: 'spot'; pos: FieldPosition } | { kind: 'player'; id: string } | { kind: 'issues' } | null;
+type Open = { kind: 'spot'; pos: FieldPosition } | { kind: 'player'; id: string } | { kind: 'issues' } | { kind: 'template' } | null;
 
-export function DefenseScreen({ editable, gateOf }: { editable: boolean; gateOf(f: ProFeature): GateState }) {
+export function DefenseScreen({ editable, gateOf }: { editable: boolean; gateOf(f: ProFeature, ctx?: GateContext): GateState }) {
   const w = useWorkbench();
   const c = usePalette();
   const [open, setOpen] = useState<Open>(null);
@@ -39,6 +40,7 @@ export function DefenseScreen({ editable, gateOf }: { editable: boolean; gateOf(
   const fill = gateOf('autofill');
 
   return (
+    <>
     <Screen title={`Inning ${w.inning + 1} Positions`} strip={<StatusStrip editable={editable} />} pinned={<InningStrip />}
       beside={editable && fill !== 'pending' && w.players.length > 0 && (
         <Pressable accessibilityRole="button" accessibilityLabel="Auto-Fill" onPress={() => (fill === 'open' ? w.autoFill() : proOnly('Auto-Fill'))}
@@ -65,10 +67,13 @@ export function DefenseScreen({ editable, gateOf }: { editable: boolean; gateOf(
           <Text style={{ color: c.danger, fontSize: 16, fontWeight: '600' }}>Clear positions</Text>
         </Pressable>
       )}
+      {editable && w.players.length > 0 && <SaveTemplateRow gateOf={gateOf} onOpen={() => setOpen({ kind: 'template' })} />}
       {open?.kind === 'spot' && <SpotSheet pos={open.pos} showPreferences={gateOf('player_preferences') === 'open'} onClose={close} />}
       {open?.kind === 'player' && w.byId.has(open.id) && <PlayerSheet player={w.byId.get(open.id)!} onClose={close} />}
       {open?.kind === 'issues' && <IssuesSheet onClose={close} />}
     </Screen>
+    {open?.kind === 'template' && <SaveTemplateForm source={w.lineup} onClose={close} />}
+    </>
   );
 }
 

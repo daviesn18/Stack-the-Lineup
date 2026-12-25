@@ -3,7 +3,7 @@
 // and Edit shows handles to drag. The order is saved once, when the row is
 // dropped. Tapping a player picks their spot.
 
-import { CalendarDays, CalendarPlus, ChevronRight, CircleCheck, GripVertical, TriangleAlert } from 'lucide-react-native';
+import { CalendarDays, CalendarPlus, ChevronRight, CircleCheck, GripVertical, LayoutGrid, TriangleAlert } from 'lucide-react-native';
 import { useState, type ReactNode } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
@@ -21,11 +21,13 @@ import { Pill, Section, Toggle } from './parts';
 import { PrintButtons } from './Printouts';
 import { dropIndex, shiftOf } from './reorder';
 import { ScheduleForm } from './ScheduleForm';
-import { Screen } from './Screen';
+import { Screen, Tool } from './Screen';
+import { TemplatesForm } from './Templates';
 import { Sheet } from './Sheet';
 
 const ROW = 56;
 
+type GameForm = 'details' | 'schedule' | 'templates' | 'new';
 type GateOf = (f: ProFeature, ctx?: GateContext) => GateState;
 
 export function LineupScreen({ editable, syncing, gateOf }: { editable: boolean; syncing: boolean; gateOf: GateOf }) {
@@ -34,6 +36,8 @@ export function LineupScreen({ editable, syncing, gateOf }: { editable: boolean;
   const [drag, setDrag] = useState<{ from: number; startY: number; dy: number } | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
+  const [form, setForm] = useState<GameForm | null>(null);
+  const close = () => setForm(null);
   const batters = w.active;
   const st = gameStatus(w);
   const absent = w.players.filter((p) => w.lineup.absentPlayerIDs.includes(p.id));
@@ -51,8 +55,9 @@ export function LineupScreen({ editable, syncing, gateOf }: { editable: boolean;
   const opened = openId ? w.byId.get(openId) : undefined;
 
   return (
-    <Screen title="Lineup Builder" still={!!drag} footer={w.players.length > 0 && <PrintButtons gateOf={gateOf} />}>
-      <GameCard editable={editable} syncing={syncing} gateOf={gateOf} />
+    <>
+    <Screen title="Lineup Builder" tools={editable && <Tool label="New game" onPress={() => setForm('new')}><CalendarPlus size={24} color={c.accent} /></Tool>} still={!!drag} footer={w.players.length > 0 && <PrintButtons gateOf={gateOf} />}>
+      <GameCard editable={editable} onOpen={setForm} />
       {w.players.length === 0 && <Notice>This team has no players yet. Add them on the Players tab.</Notice>}
       {w.players.length > 0 && (
         <Section title="Batting Order" action={!editable || batters.length < 2 ? undefined : editing ? 'Done' : 'Edit'} onAction={() => setEditing(!editing)}
@@ -109,6 +114,12 @@ export function LineupScreen({ editable, syncing, gateOf }: { editable: boolean;
         onMove={(at) => { setOpenId(null); move(opened.id, at); }} onClose={() => setOpenId(null)}
         onAbsent={() => { setOpenId(null); w.edit((l) => toggleAbsent(l, opened.id), `${w.nameOf(opened)} marked absent`); }} />}
     </Screen>
+    {/* Outside the scroll view: with the keyboard up, it would swallow the first tap on Save. */}
+    {form === 'details' && <GameDetailsForm onClose={close} />}
+    {form === 'schedule' && <ScheduleForm editable={editable} syncing={syncing} onClose={close} />}
+    {form === 'templates' && <TemplatesForm onClose={close} />}
+    {form === 'new' && <NewGameForm gateOf={gateOf} onClose={close} onStarted={close} />}
+    </>
   );
 }
 
@@ -121,19 +132,17 @@ function Flag({ color, text, icon, onPress }: { color: string; text: string; ico
   );
 }
 
-/** The open game: tap for its details, or go to the schedule or the next game. */
-function GameCard({ editable, syncing, gateOf }: { editable: boolean; syncing: boolean; gateOf: GateOf }) {
+/** The open game: tap for its details, or go to the schedule or the saved templates. */
+function GameCard({ editable, onOpen }: { editable: boolean; onOpen(f: GameForm): void }) {
   const w = useWorkbench();
   const c = usePalette();
-  const [form, setForm] = useState<'details' | 'schedule' | 'new' | null>(null);
   const { gameDate, opponent, status } = w.lineup;
   const day = gameDate.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
   const time = gameDate.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
   const final = status === 'finalized';
-  const close = () => setForm(null);
   return (
     <Section>
-      <Pressable disabled={!editable} onPress={() => setForm('details')} accessibilityRole="button" accessibilityLabel={`Game details: ${opponent || 'no opponent'}, ${day}, ${time}`}
+      <Pressable disabled={!editable} onPress={() => onOpen('details')} accessibilityRole="button" accessibilityLabel={`Game details: ${opponent || 'no opponent'}, ${day}, ${time}`}
         style={({ pressed }) => [styles.game, pressed && { backgroundColor: c.accentSoft }]}>
         <CalendarDays size={25} color={c.accent} />
         <View style={{ flex: 1, gap: 5, alignItems: 'flex-start' }}>
@@ -146,13 +155,10 @@ function GameCard({ editable, syncing, gateOf }: { editable: boolean; syncing: b
         {editable && <ChevronRight size={20} color={C.gray3} />}
       </Pressable>
       <View style={[styles.actions, { borderTopColor: c.line }]}>
-        <Action label="Schedule" icon={<CalendarDays size={18} color={c.accent} />} onPress={() => setForm('schedule')} />
+        <Action label="Schedule" icon={<CalendarDays size={18} color={c.accent} />} onPress={() => onOpen('schedule')} />
         {editable && <View style={{ width: 1, height: 24, backgroundColor: c.line }} />}
-        {editable && <Action label="New game" icon={<CalendarPlus size={18} color={c.accent} />} onPress={() => setForm('new')} />}
+        {editable && <Action label="Template" icon={<LayoutGrid size={18} color={c.accent} />} onPress={() => onOpen('templates')} />}
       </View>
-      {form === 'details' && <GameDetailsForm onClose={close} />}
-      {form === 'schedule' && <ScheduleForm editable={editable} syncing={syncing} onClose={close} />}
-      {form === 'new' && <NewGameForm gateOf={gateOf} onClose={close} onStarted={close} />}
     </Section>
   );
 }

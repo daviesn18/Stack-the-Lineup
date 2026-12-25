@@ -9,11 +9,12 @@ import { buildRecap, issueSentence, pitchingSentence, recapSummary } from '@/cor
 import { shortName } from '@/core/lineupOps';
 import type { FieldPosition, GameLog } from '@/core/model';
 import { signal } from '@/data/analytics';
+import { lineupFromGameLog, templateNameForLog } from '@/core/templates';
 import { useTeam } from '@/data/teamStore';
 import { Notice, usePalette } from '@/ui/kit';
 import { Text } from '@/ui/text';
 import { plural } from '@/workbench/gameStatus';
-import type { GateState, ProFeature } from '@/workbench/proGate';
+import type { GateContext, GateState, ProFeature } from '@/workbench/proGate';
 import { peopleIn, seasonTotals } from '@/workbench/season';
 import { useWorkbench, type HistView } from '@/workbench/state';
 import { badgeColor, C } from '@/workbench/theme';
@@ -21,6 +22,7 @@ import { badgeColor, C } from '@/workbench/theme';
 import { NotesForm, PitchCountsForm } from './GameForms';
 import { Line, Section, Segmented, useCanSave } from './parts';
 import { Screen } from './Screen';
+import { SaveTemplateForm, SaveTemplateRow } from './Templates';
 
 const VIEWS: [HistView, string][] = [['players', 'Players'], ['games', 'Games'], ['team', 'Team']];
 const logTitle = (g: GameLog) => (g.opponent ? `vs ${g.opponent}` : 'Game');
@@ -154,12 +156,12 @@ function Badge({ pos }: { pos: FieldPosition }) {
   return <View style={[styles.badge, { backgroundColor: badgeColor(pos) }]}><Text maxFontSizeMultiplier={1.2} style={{ color: '#fff', fontSize: 12, fontWeight: '700' }}>{pos}</Text></View>;
 }
 
-export function GameLogScreen({ log, editable, gateOf }: { log: GameLog; editable: boolean; gateOf(f: ProFeature): GateState }) {
+export function GameLogScreen({ log, editable, gateOf }: { log: GameLog; editable: boolean; gateOf(f: ProFeature, ctx?: GateContext): GateState }) {
   const w = useWorkbench();
   const c = usePalette();
   const { deleteGameLog } = useTeam();
   const canSave = useCanSave();
-  const [form, setForm] = useState<'pitches' | 'notes' | null>(null);
+  const [form, setForm] = useState<'pitches' | 'notes' | 'template' | null>(null);
   const people = peopleIn(log, w.byId);
   const recap = buildRecap(log, w.team.fairPlayConfig);
   const pitches = Object.entries(log.pitchCounts).filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1]);
@@ -212,6 +214,7 @@ export function GameLogScreen({ log, editable, gateOf }: { log: GameLog; editabl
         <Line first><Text style={{ ...text, color: log.notes ? c.ink : c.muted, lineHeight: 23 }}>{log.notes || 'No notes recorded.'}</Text></Line>
       </Section>
 
+      {editable && <SaveTemplateRow gateOf={gateOf} onOpen={() => setForm('template')} />}
       {editable && (
         <Pressable accessibilityRole="button" onPress={remove} style={styles.remove}>
           <Text style={{ color: c.danger, fontSize: 16, fontWeight: '600' }}>Delete game</Text>
@@ -221,6 +224,9 @@ export function GameLogScreen({ log, editable, gateOf }: { log: GameLog; editabl
     {/* Outside the scroll view: with the keyboard up, it would swallow the first tap on Save. */}
     {form === 'pitches' && <PitchCountsForm log={log} onClose={() => setForm(null)} />}
     {form === 'notes' && <NotesForm log={log} onClose={() => setForm(null)} />}
+    {form === 'template' && (
+      <SaveTemplateForm lockAll source={lineupFromGameLog(log, w.players, w.team.gameInningCount)} initialName={templateNameForLog(log)} onClose={() => setForm(null)} />
+    )}
     </View>
   );
 }

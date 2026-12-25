@@ -68,11 +68,11 @@ export function Toggle({ on }: { on: boolean }) {
 }
 
 /** A row that is itself the switch: tapping the words works too. */
-export function ToggleLine({ title, detail, on, onChange }: { title: string; detail?: string; on: boolean; onChange(v: boolean): void }) {
+export function ToggleLine({ title, detail, on, disabled, onChange }: { title: string; detail?: string; on: boolean; disabled?: boolean; onChange(v: boolean): void }) {
   const c = usePalette();
   return (
-    <Pressable accessibilityRole="switch" accessibilityState={{ checked: on }} accessibilityLabel={title} accessibilityHint={detail}
-      onPress={() => onChange(!on)} style={styles.line}>
+    <Pressable accessibilityRole="switch" accessibilityState={{ checked: on, disabled: !!disabled }} accessibilityLabel={title} accessibilityHint={detail}
+      disabled={disabled} onPress={() => onChange(!on)} style={[styles.line, disabled && { opacity: 0.45 }]}>
       <View style={{ flex: 1 }}>
         <Text style={{ color: c.ink, fontSize: 16 }}>{title}</Text>
         {!!detail && <Text style={{ color: c.muted, fontSize: 14 }}>{detail}</Text>}
