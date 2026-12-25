@@ -96,6 +96,10 @@ export function billingFor(pro: AccountPro): Billing {
   }
 }
 
+/** Pure: whether a subscription goes on charging after the account is deleted (we can't cancel it from here). */
+export const keepsCharging = (b: Billing): boolean =>
+  b.kind === 'web' || b.kind === 'other' || (b.kind === 'app_store' && !b.lifetime);
+
 const dateWords = (iso: string, locale?: string) => new Date(iso).toLocaleDateString(locale, { year: 'numeric', month: 'long', day: 'numeric' });
 
 /** Pure: the Subscription row's words for each way Pro can be billed. */
