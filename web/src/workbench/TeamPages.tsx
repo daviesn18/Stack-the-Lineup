@@ -86,7 +86,7 @@ export function TeamsPage() {
       {teams?.length === 0 && (
         <Card>
           <Body style={{ fontWeight: '600' }}>Add your first team</Body>
-          <Body muted>Start a new one here, or import a .stlteam file exported from Stack the Lineup on iPhone.</Body>
+          <Body muted>Start a new one here, or import a .stlteam file exported from Stack the Lineup.</Body>
         </Card>
       )}
 
@@ -198,7 +198,7 @@ export function ImportPage() {
     if (result.canceled) return;
     const asset = result.assets[0];
     if (!asset.name.toLowerCase().endsWith('.stlteam')) {
-      setError(`"${asset.name}" isn't a team file. Pick the .stlteam file you exported from the iPhone app.`);
+      setError(`"${asset.name}" isn't a team file. Pick a .stlteam file exported from Stack the Lineup.`);
       return;
     }
     try {
@@ -224,7 +224,7 @@ export function ImportPage() {
     <Page width={560}>
       <Title>Import a team</Title>
       <Body muted>
-        Choose a .stlteam file exported from Stack the Lineup on iPhone. You get the roster, rules, schedule,
+        Choose a .stlteam file exported from Stack the Lineup. You get the roster, rules, schedule,
         templates, game history and saved lineups. This makes a copy in your account.
       </Body>
 

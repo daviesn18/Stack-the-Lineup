@@ -16,6 +16,7 @@ const TIPS: [tab: string, tips: string[]][] = [
     'Tap your team name to set its name, color and game length. The name and color print on every PDF.',
     'Fair play and pitching rules are in team settings, and each team has its own. Your rec team and travel team can run different rules.',
     'Coaches sends your assistants an invite link. They can build positions, and you finalize.',
+    'Export team file, in team settings, saves a backup you can import later or on another phone.',
     'Sign in with the same account at app.stackthelineup.com to plan on your computer.',
   ]],
   ['Lineup', [

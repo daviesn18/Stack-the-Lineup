@@ -1,6 +1,6 @@
 import { runAutoFill, incompleteMessage } from '../autofillCoordinator';
 import {
-  assign, benchUnplaced, changedInnings, clearInning, clearPositions, displayPlayers, finalize, moveBatter, removePlayer, reopen, shortName,
+  assign, benchUnplaced, changedInnings, clearInning, clearPositions, displayPlayers, finalize, moveBatter, removeAllPlayers, removePlayer, reopen, shortName,
   toggleAbsent, unassign,
 } from '../lineupOps';
 import { defaultFairPlayConfig, emptyLineup, type Lineup, type Player } from '../model';
@@ -56,6 +56,13 @@ describe('lineup edits behave like the iOS app', () => {
     const gone = removePlayer(filled, 'ID1');
     expect(gone.battingOrder).not.toContain('ID1');
     expect(gone.innings[0].assignments).toEqual({});
+  });
+
+  it('clearing the roster empties the lineup and reopens it, but keeps the game', () => {
+    const full = finalize({ ...toggleAbsent(assign(base(), 'ID1', [0, 4], 'P'), 'ID2'), opponent: 'Tigers', defaultTemplateID: 'T1' }, 'Nick');
+    const l = removeAllPlayers(full);
+    expect(l).toEqual({ ...emptyLineup(6), opponent: 'Tigers', gameDate: full.gameDate });
+    expect(full.innings[0].assignments).toEqual({ ID1: 'P' });
   });
 
   it('shows the batting order, or the roster until there is one', () => {

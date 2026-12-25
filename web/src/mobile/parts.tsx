@@ -23,6 +23,12 @@ export function Dismissible({ kind, text, onPress }: { kind?: 'warn' | 'error'; 
   );
 }
 
+/** A paragraph on a form. */
+export function Body({ children }: { children: ReactNode }) {
+  const c = usePalette();
+  return <Text style={{ color: c.ink, fontSize: 16, lineHeight: 23, paddingHorizontal: 4 }}>{children}</Text>;
+}
+
 /** A titled white card. */
 export function Section({ title, note, action, onAction, children }: { title?: string; note?: ReactNode; action?: string; onAction?(): void; children: ReactNode }) {
   const c = usePalette();

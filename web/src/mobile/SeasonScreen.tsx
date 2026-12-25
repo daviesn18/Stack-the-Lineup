@@ -43,11 +43,13 @@ export function SeasonScreen({ gateOf }: { gateOf(f: ProFeature): GateState }) {
     );
   }
   if (n === 0) return <Screen title="History"><Notice>No archived games yet. After a game, tap the archive button on the Lineup or Positions tab.</Notice></Screen>;
+  const empty = w.players.length === 0;
   return (
     <Screen title="History" pinned={<Segmented label="History" value={w.histView} options={VIEWS} onChange={w.setHistView} />}>
       {w.histView === 'games' && <Games />}
-      {w.histView === 'players' && <Players totals={totals} />}
-      {w.histView === 'team' && <Coverage totals={totals} />}
+      {w.histView !== 'games' && empty && <Notice>No players on the roster. Your archived games are under Games.</Notice>}
+      {w.histView === 'players' && !empty && <Players totals={totals} />}
+      {w.histView === 'team' && !empty && <Coverage totals={totals} />}
     </Screen>
   );
 }

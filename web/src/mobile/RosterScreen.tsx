@@ -2,10 +2,10 @@
 // a GameChanger CSV.
 
 import * as DocumentPicker from 'expo-document-picker';
-import { ChevronDown, ChevronRight, ChevronUp, CircleUserRound, ClipboardList, FileDown, Search, UserPlus, Users } from 'lucide-react-native';
+import { ChevronDown, ChevronRight, ChevronUp, CircleUserRound, ClipboardList, FileDown, Search, UserPlus, Users, UserX } from 'lucide-react-native';
 import { useState } from 'react';
 import { useRouter } from 'expo-router';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { Alert, Pressable, StyleSheet, View } from 'react-native';
 
 import type { Player, PositionPreferenceTier } from '@/core/model';
 import { matchKey, parseRosterCsv, ROSTER_CSV_ERRORS, type ImportedPlayer } from '@/core/rosterCsv';
@@ -38,12 +38,23 @@ export function RosterScreen({ editable, gateOf }: { editable: boolean; gateOf(f
   const [open, setOpen] = useState<RosterOpen>(null);
   const w = useWorkbench();
   const c = usePalette();
+  const { clearRoster } = useTeam();
+  const canSave = useCanSave();
   const [q, setQ] = useState('');
   const [error, setError] = useState<string | null>(null);
   const t = q.trim().toLowerCase();
   const shown = w.players.filter((p) => !t || `${p.firstName} ${p.lastName}`.toLowerCase().includes(t)).sort(byLastName);
   const close = () => setOpen(null);
   const prefs = gateOf('player_preferences') === 'open';
+
+  const askClear = () => Alert.alert('Clear all players?', `This takes ${w.players.length === 1 ? 'your one player' : `all ${w.players.length} players`} off the roster and empties your lineups. Archived games keep them. You can't undo this.`, [
+    { text: 'Cancel', style: 'cancel' },
+    { text: 'Clear all', style: 'destructive', onPress: () => {
+      if (!canSave()) return;
+      clearRoster();
+      w.showToast('Roster cleared');
+    } },
+  ]);
 
   const pickCsv = async () => {
     close();
@@ -89,6 +100,14 @@ export function RosterScreen({ editable, gateOf }: { editable: boolean; gateOf(f
       {shown.length > 0 && (
         <Section title={`Roster · ${plural(w.players.length, 'player')}`}>
           {shown.map((p, i) => <PlayerRow key={p.id} p={p} first={i === 0} prefs={prefs} onPress={editable ? () => setOpen({ player: p.id }) : undefined} />)}
+        </Section>
+      )}
+      {isOwner(w.access) && w.players.length > 0 && !t && (
+        <Section>
+          <Line first onPress={askClear} label="Clear all players">
+            <UserX size={21} color={c.danger} />
+            <Text style={{ flex: 1, color: c.danger, fontSize: 17 }}>Clear all players</Text>
+          </Line>
         </Section>
       )}
     </Screen>

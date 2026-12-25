@@ -10,7 +10,7 @@ import { AppState, Platform } from 'react-native';
 
 import { activeFieldPositions } from '../core/fairPlay';
 import {
-  addToBattingOrder, benchUnplaced, changedInnings, completeBattingOrder, dropPositions, removePlayer, resizeInnings,
+  addToBattingOrder, benchUnplaced, changedInnings, completeBattingOrder, dropPositions, removeAllPlayers, removePlayer, resizeInnings,
 } from '../core/lineupOps';
 import {
   defaultFairPlayConfig, defaultPitchingConfig, effectiveGameDate, type FairPlayConfig, type FieldPosition, type GameLog, type Lineup,
@@ -288,6 +288,8 @@ interface TeamStore {
   addPlayer(p: Omit<Player, 'id'>): void;
   updatePlayer(p: Player): void;
   deletePlayer(id: string): void;
+  /** Takes every player off the roster and out of every lineup (owner only). Archived games keep them. Android only so far. */
+  clearRoster(): void;
   /**
    * Team settings (name, color, coach, game length, rules). A new game length
    * resizes the open lineup, and positions the rules take off the field are
@@ -528,6 +530,25 @@ export function TeamProvider({ teamId, demo, children }: { teamId: string; demo?
       // Soft delete keeps the player recoverable; their cells go, as on iOS.
       await must(supabase.from('players').update({ deleted_at: new Date().toISOString() }).eq('id', id));
       await must(supabase.from('lineup_cells').delete().eq('player_id', id));
+      await saveLineup({ ...now.lineup, innings: lineup.innings }, lineup);
+    });
+  }, [enqueue, blocked]);
+
+  const clearRoster = useCallback(() => {
+    const now = current.current;
+    if (!now || !now.players.length || blocked(now, 'settings')) return;
+    const ids = now.players.map((p) => p.id);
+    const lineup = { ...removeAllPlayers(now.lineup), id: now.lineup.id };
+    const savedGames = Object.fromEntries(Object.entries(now.savedGames).map(([game, s]) => [game, { ...s, status: 'draft' as const, hasContent: false }]));
+    set({ ...now, players: [], lineup, savedGames });
+    enqueue(async () => {
+      // As deletePlayer, for the players this coach saw: a soft delete, and their cells go.
+      await must(supabase.from('players').update({ deleted_at: new Date().toISOString() }).in('id', ids));
+      await must(supabase.from('lineup_cells').delete().in('player_id', ids));
+      // The other games' saved lineups are empty now too, so none may still say Finalized.
+      await must(supabase.from('lineups').update({
+        batting_order: [], absent_player_ids: [], status: 'draft', last_finalized_by: null, last_finalized_at: null,
+      }).eq('team_id', now.team.id).neq('id', lineup.id).is('deleted_at', null));
       await saveLineup({ ...now.lineup, innings: lineup.innings }, lineup);
     });
   }, [enqueue, blocked]);
@@ -785,7 +806,7 @@ export function TeamProvider({ teamId, demo, children }: { teamId: string; demo?
   const store: TeamStore = {
     data, loadError, saveError, saving: pending > 0 || (sync.unsaved && !sync.offline && !sync.conflicts), dismissSaveError: () => setSaveError(null),
     notice, dismissNotice: () => setNotice(null),
-    editLineup, addPlayer, updatePlayer, deletePlayer, updateTeam, startNewGame, updateGameLog, deleteGameLog, openScheduledGame,
+    editLineup, addPlayer, updatePlayer, deletePlayer, clearRoster, updateTeam, startNewGame, updateGameLog, deleteGameLog, openScheduledGame,
     syncCalendar, unlinkCalendar, saveTemplate, deleteTemplate, setDefaultTemplate, reload,
     sync, settleConflict: (keep) => phone.current?.settle(keep),
   };

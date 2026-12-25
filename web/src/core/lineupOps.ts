@@ -102,6 +102,12 @@ export function removePlayer(l: Lineup, playerID: PlayerID): Lineup {
   };
 }
 
+/** The lineup with nobody in it, for when the whole roster is cleared (iOS clearAllPlayers). Keeps the game's opponent and date. */
+export function removeAllPlayers(l: Lineup): Lineup {
+  const { defaultTemplateID: _d, ...rest } = revertToDraft(l);
+  return { ...rest, battingOrder: [], absentPlayerIDs: [], innings: l.innings.map(() => ({ assignments: {} })) };
+}
+
 export function finalize(l: Lineup, coachName: string, now = new Date()): Lineup {
   const by = coachName.trim();
   return { ...l, status: 'finalized', lastFinalizedAt: now, ...(by ? { lastFinalizedBy: by } : {}) };

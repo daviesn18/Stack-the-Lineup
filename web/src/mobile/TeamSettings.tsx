@@ -3,15 +3,23 @@
 // rules (what counts as a change, what can't be saved) are the web's, in
 // workbench/teamSettings. Assistants can look but not change.
 
-import { ChevronDown, ChevronRight, ChevronUp, Minus, Plus } from 'lucide-react-native';
+import Constants from 'expo-constants';
+import { useRouter } from 'expo-router';
+import { ChevronDown, ChevronRight, ChevronUp, Minus, Plus, Share2, Trash2 } from 'lucide-react-native';
 import { useMemo, useState, type ReactNode } from 'react';
 import { Alert, Pressable, StyleSheet, View } from 'react-native';
 
 import { lastAssignedInning } from '@/core/lineupOps';
 import type { FairPlayConfig, PitchingAgeBracket } from '@/core/model';
+import { signal } from '@/data/analytics';
+import { useAuth } from '@/data/auth';
+import { forgetTeam } from '@/data/phoneCopy';
 import { canChangeSettings, isOwner, ownerDisplayName } from '@/data/sharing';
+import { teamFile } from '@/data/teamExport';
+import { deleteTeam } from '@/data/teams';
 import { useTeam } from '@/data/teamStore';
-import { Notice, usePalette } from '@/ui/kit';
+import { shareTeamFile } from '@/print/openPdf';
+import { Button, Field, Notice, usePalette } from '@/ui/kit';
 import { Text, TextInput } from '@/ui/text';
 import { useWorkbench } from '@/workbench/state';
 import {
@@ -19,7 +27,8 @@ import {
   sortBrackets, TEAM_COLORS, teamBracket, teamFromDraft, tierCells, type BracketRow, type SettingsDraft,
 } from '@/workbench/teamSettings';
 
-import { Form, Line, Pill, Section, Segmented, ToggleLine, useCanSave } from './parts';
+import { plainError } from './connection';
+import { Body, Form, Line, Pill, Section, Segmented, ToggleLine, useBusy, useCanSave } from './parts';
 
 const LENGTHS = [3, 4, 5, 6, 7, 8, 9].map((n) => [String(n), String(n)] as const);
 const innings = (n: number) => `${n} ${n === 1 ? 'inning' : 'innings'}`;
@@ -55,7 +64,8 @@ export function TeamSettingsForm({ onClose }: { onClose(): void }) {
   const w = useWorkbench();
   const c = usePalette();
   const { saved, draft: d, dirty, locked, set, save } = useSettingsDraft();
-  const [page, setPage] = useState<'fair' | 'pitch' | null>(null);
+  const [page, setPage] = useState<'fair' | 'pitch' | 'delete' | null>(null);
+  const [exporting, exportTeam] = useExport();
   const status = railStatus(d);
   const colors = TEAM_COLORS.some(([, hex]) => hex === saved.color) ? TEAM_COLORS : [...TEAM_COLORS, ['Current color', saved.color] as [string, string]];
 
@@ -101,10 +111,78 @@ export function TeamSettingsForm({ onClose }: { onClose(): void }) {
           <PageLine title="Fair play rules" detail={status.fair} onPress={() => setPage('fair')} />
           <PageLine title="Pitching rules" detail={status.pitch} onPress={() => setPage('pitch')} />
         </Group>
+
+        {isOwner(w.access) && (
+          <>
+            <Group title="Backup and transfer" note="Saves the roster, rules, schedule, templates and game history to a .stlteam file. The lineup you're building now isn't included.">
+              <Line first onPress={exportTeam} disabled={exporting} label="Export team file">
+                <Share2 size={21} color={c.accent} />
+                <Text style={{ flex: 1, color: c.ink, fontSize: 16 }}>{exporting ? 'Exporting…' : 'Export team file'}</Text>
+              </Line>
+            </Group>
+            <Section>
+              <Line first onPress={() => setPage('delete')} label="Delete team">
+                <Trash2 size={21} color={c.danger} />
+                <Text style={{ flex: 1, color: c.danger, fontSize: 16 }}>Delete team</Text>
+              </Line>
+            </Section>
+          </>
+        )}
       </Form>
       {page === 'fair' && <FairPlayForm onClose={() => setPage(null)} />}
       {page === 'pitch' && <PitchingForm onClose={() => setPage(null)} />}
+      {page === 'delete' && <DeleteTeamForm onClose={() => setPage(null)} />}
     </>
+  );
+}
+
+/** Builds the team's .stlteam file and opens Android's share screen with it. */
+function useExport(): [boolean, () => void] {
+  const { data } = useTeam();
+  const [busy, run] = useBusy();
+  return [busy, () => run(async () => {
+    if (!data) return;
+    try {
+      const { filename, text } = await teamFile(data, `${Constants.expoConfig?.version ?? '1.0'}-android`);
+      await shareTeamFile(text, filename);
+      signal('team.exported', { player_count: String(data.players.length), game_count: String(data.gameLogs.length) });
+    } catch (e) {
+      Alert.alert("Couldn't export the team", plainError((e as Error).message));
+    }
+  })];
+}
+
+/** Deleting is for good, so it asks for the word, as on the web. */
+function DeleteTeamForm({ onClose }: { onClose(): void }) {
+  const w = useWorkbench();
+  const router = useRouter();
+  const { session } = useAuth();
+  const canSave = useCanSave();
+  const [typed, setTyped] = useState('');
+  const [busy, run] = useBusy();
+  const [error, setError] = useState<string | null>(null);
+  const name = w.team.name || 'Untitled team';
+  const go = () => run(async () => {
+    if (!canSave()) return;
+    setError(null);
+    try {
+      const failed = await deleteTeam(w.team.id);
+      if (failed) { setError(plainError(failed)); return; }
+      router.dismissTo('/');
+      if (session) forgetTeam(session.user.id, w.team.id);
+    } catch (e) {
+      setError(plainError((e as Error).message));
+    }
+  });
+  return (
+    <Form title="Delete team" dirty={false} onClose={busy ? () => {} : onClose}>
+      <Body>This erases {name} for good, on every device, with its players, lineups and game history. You can&apos;t undo this.</Body>
+      {w.access.coaches.length > 0 && <Body>Your assistants lose it too.</Body>}
+      <Body>Want to keep a copy? Export the team file first.</Body>
+      <Field label="Type DELETE to confirm" value={typed} onChangeText={setTyped} placeholder="DELETE" autoCapitalize="characters" autoCorrect={false} editable={!busy} />
+      {error && <Notice kind="error">Couldn&apos;t delete the team. {error}</Notice>}
+      <Button title="Delete team" kind="danger" onPress={go} busy={busy} disabled={typed.trim().toUpperCase() !== 'DELETE'} />
+    </Form>
   );
 }
 

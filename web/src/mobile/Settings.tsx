@@ -4,7 +4,7 @@
 
 import Constants from 'expo-constants';
 import { ChevronRight, CircleUserRound, Star } from 'lucide-react-native';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, Linking, Platform, View } from 'react-native';
 
 import { accountTitle, signInMethods } from '@/data/accountLabel';
@@ -17,7 +17,7 @@ import { Button, Field, Notice, usePalette } from '@/ui/kit';
 import { Text } from '@/ui/text';
 
 import { plainError } from './connection';
-import { Form, Line, Section, useBusy } from './parts';
+import { Body, Form, Line, Section, useBusy } from './parts';
 import { QuickTipsForm } from './QuickTips';
 
 const SITE = 'https://www.stackthelineup.com';
@@ -130,11 +130,6 @@ function DeleteAccountForm({ who, subscribed, onClose }: { who: string; subscrib
       <Button title="Delete account" kind="danger" onPress={go} busy={busy} disabled={!ready} />
     </Form>
   );
-}
-
-function Body({ children }: { children: ReactNode }) {
-  const c = usePalette();
-  return <Text style={{ color: c.ink, fontSize: 16, lineHeight: 23, paddingHorizontal: 4 }}>{children}</Text>;
 }
 
 function Row({ first, title, detail, color, onPress }: { first?: boolean; title: string; detail?: string; color?: string; onPress(): void }) {
