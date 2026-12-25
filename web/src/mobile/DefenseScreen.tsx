@@ -21,6 +21,7 @@ import { useWorkbench } from '@/workbench/state';
 import { badgeColor, C, TIER_STYLE } from '@/workbench/theme';
 
 import { AutoFillSheet } from './AutoFillSheet';
+import { ArchiveForm, ArchiveTool } from './GameForms';
 import { Dismissible, proOnly } from './parts';
 import { Screen, Tool } from './Screen';
 import { Sheet } from './Sheet';
@@ -30,7 +31,7 @@ import { PitcherSheet, usePitchRules, usePlace } from './Pitching';
 import { PickName, QuickSetSheet, SummaryIssues, useSummary, type Cell } from './SummaryGrid';
 import { SaveTemplateForm, SaveTemplateRow } from './Templates';
 
-type Open = { kind: 'spot'; pos: FieldPosition } | { kind: 'player'; id: string } | { kind: 'cell'; cell: Cell } | { kind: 'pitcher'; id: string } | { kind: 'issues' } | { kind: 'template' } | { kind: 'fill' } | null;
+type Open = { kind: 'spot'; pos: FieldPosition } | { kind: 'player'; id: string } | { kind: 'cell'; cell: Cell } | { kind: 'pitcher'; id: string } | { kind: 'issues' } | { kind: 'template' } | { kind: 'fill' } | { kind: 'archive' } | null;
 
 export function DefenseScreen({ editable, gateOf }: { editable: boolean; gateOf(f: ProFeature, ctx?: GateContext): GateState }) {
   const w = useWorkbench();
@@ -84,6 +85,7 @@ export function DefenseScreen({ editable, gateOf }: { editable: boolean; gateOf(
           {n ? <TriangleAlert size={25} color="#fff" fill={C.orange} /> : <ShieldCheck size={27} color="#fff" fill={C.green} />}
         </Tool>
         )}
+        {editable && <ArchiveTool onOpen={() => setOpen({ kind: 'archive' })} />}
       </>}>
       {w.players.length === 0 && <Notice>This team has no players yet. Add them on the Players tab.</Notice>}
       {w.fillNotes?.incompleteMessage && <Dismissible kind="warn" text={w.fillNotes.incompleteMessage.replaceAll('Roster tab', 'Players tab')} onPress={w.clearFillNotes} />}
@@ -109,6 +111,7 @@ export function DefenseScreen({ editable, gateOf }: { editable: boolean; gateOf(
       {open?.kind === 'issues' && <IssuesSheet onClose={close} />}
     </Screen>
     {open?.kind === 'fill' && <AutoFillSheet wholeGame={grid} onClose={close} />}
+    {open?.kind === 'archive' && <ArchiveForm gateOf={gateOf} onClose={close} />}
     {open?.kind === 'template' && <SaveTemplateForm source={w.lineup} onClose={close} />}
     </>
   );

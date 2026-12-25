@@ -1,15 +1,15 @@
 // Android: the History tab. Totals by player, the archived games, and the team's
 // position coverage and bench innings; and one archived game in full.
 
-import { ChevronRight, CircleCheck, Info, TriangleAlert } from 'lucide-react-native';
+import { ChevronRight, CircleCheck, Copy, Info, TriangleAlert } from 'lucide-react-native';
 import { useMemo, useState } from 'react';
 import { Alert, Pressable, ScrollView, Share, StyleSheet, View } from 'react-native';
 
 import { buildRecap, issueSentence, pitchingSentence, recapSummary } from '@/core/gameRecap';
-import { shortName } from '@/core/lineupOps';
+import { completeBattingOrder, shortName } from '@/core/lineupOps';
 import type { FieldPosition, GameLog } from '@/core/model';
 import { signal } from '@/data/analytics';
-import { lineupFromGameLog, templateNameForLog } from '@/core/templates';
+import { copyGameLog, copyMessage, lineupFromGameLog, lineupHasContent, templateNameForLog } from '@/core/templates';
 import { useTeam } from '@/data/teamStore';
 import { Notice, usePalette } from '@/ui/kit';
 import { Text } from '@/ui/text';
@@ -42,7 +42,7 @@ export function SeasonScreen({ gateOf }: { gateOf(f: ProFeature): GateState }) {
       </Screen>
     );
   }
-  if (n === 0) return <Screen title="History"><Notice>No archived games yet. After a game, start a new one from the Lineup tab and choose to archive the last.</Notice></Screen>;
+  if (n === 0) return <Screen title="History"><Notice>No archived games yet. After a game, tap the archive button on the Lineup or Positions tab.</Notice></Screen>;
   return (
     <Screen title="History" pinned={<Segmented label="History" value={w.histView} options={VIEWS} onChange={w.setHistView} />}>
       {w.histView === 'games' && <Games />}
@@ -176,6 +176,20 @@ export function GameLogScreen({ log, editable, gateOf }: { log: GameLog; editabl
   const share = () => void Share.share({ message: recapSummary(recap) }).then((r) => {
     if (r.action === Share.sharedAction) signal('recap.copied', { issueCount: recap.fairPlayIssues.length });
   }).catch(() => w.showToast("Couldn't share the recap"));
+  const copy = () => {
+    const go = () => {
+      // Leaves for the lineup first, so the toast and its Undo show where the change is.
+      w.openGameLog(null);
+      w.goStep(2);
+      w.edit((l) => completeBattingOrder(copyGameLog(l, log, w.players, w.team.gameInningCount, w.positions), w.players), `Copied the ${log.opponent || shortDate(log.gameDate)} lineup`, 10_000);
+      signal('history.lineup.applied', { inningsPlayed: log.inningsPlayed });
+    };
+    if (!lineupHasContent(w.lineup)) { go(); return; }
+    Alert.alert('Copy to current game?', copyMessage(w.lineup, log, w.players), [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Copy', onPress: go },
+    ]);
+  };
   const remove = () => Alert.alert('Delete this game?', `${logTitle(log)} on ${shortDate(log.gameDate)} will no longer count toward season stats or pitcher rest. This can't be undone.`, [
     { text: 'Cancel', style: 'cancel' },
     { text: 'Delete', style: 'destructive', onPress: () => {
@@ -214,6 +228,14 @@ export function GameLogScreen({ log, editable, gateOf }: { log: GameLog; editabl
         <Line first><Text style={{ ...text, color: log.notes ? c.ink : c.muted, lineHeight: 23 }}>{log.notes || 'No notes recorded.'}</Text></Line>
       </Section>
 
+      {editable && (
+        <Section title="Reuse this game">
+          <Line first onPress={copy}>
+            <Copy size={20} color={c.accent} />
+            <Text style={{ flex: 1, color: c.accent, fontSize: 16, fontWeight: '600' }}>Copy to current game</Text>
+          </Line>
+        </Section>
+      )}
       {editable && <SaveTemplateRow gateOf={gateOf} onOpen={() => setForm('template')} />}
       {editable && (
         <Pressable accessibilityRole="button" onPress={remove} style={styles.remove}>

@@ -24,7 +24,7 @@ const TIPS: [tab: string, tips: string[]][] = [
     'The switch marks a player out for the whole game and takes them out of every inning.',
     'Templates rebuild a batting order and any locked positions in one tap. Good for a standing weekday lineup.',
     'Share a Batting Order with parents, or a Coaches Guide for the dugout with the full position grid.',
-    'To archive a game, tap New game and turn on Archive. Positions clear and the batting order stays.',
+    'After a game, tap the archive button on Lineup or Positions. Positions clear and the batting order stays.',
   ]],
   ['Positions', [
     'Tap a player or an open spot to assign a position.',
@@ -38,6 +38,7 @@ const TIPS: [tab: string, tips: string[]][] = [
   ]],
   ['History', [
     'Players shows season stats, Games holds the archive, and Team shows who has played where.',
+    'Open an archived game and tap Copy to current game to use its batting order and positions again.',
     'Team also ranks bench innings from most to least.',
     'Notes save with each game: the final score, field conditions, whatever you want next week. Assistants can see them.',
   ]],

@@ -1,6 +1,6 @@
 import { emptyLineup, type GameLog, type Lineup, type LineupTemplate, type Player } from '../model';
 import {
-  applyTemplate, dedupeFielding, defaultTemplateHelp, defaultTemplatePlayer, filledCells, lineupFromGameLog, lineupHasContent, locksFromCells,
+  applyTemplate, copyGameLog, copyMessage, dedupeFielding, defaultTemplateHelp, defaultTemplatePlayer, filledCells, lineupFromGameLog, lineupHasContent, locksFromCells,
   lockSummary, overrideOf, overwriteMessage, runs, sortTemplates, templateNameForLog, withDefaultTemplate,
 } from '../templates';
 
@@ -180,6 +180,24 @@ describe('from an archived game', () => {
     const l = lineupFromGameLog(log, players, 3);
     expect(l.battingOrder).toEqual(['A', 'B']);
     expect(l.innings).toEqual([{ assignments: { A: 'P' } }, { assignments: { A: 'SS', B: 'Bench' } }, { assignments: {} }]);
+  });
+
+  it('copies onto the open game, keeping its date and opponent', () => {
+    const open = lineup({ absentPlayerIDs: ['C'], status: 'finalized', lastFinalizedBy: 'Nick', defaultTemplateID: 'T1' });
+    const l = copyGameLog(open, log, players, 3, ['P', 'SS']);
+    expect(l).toMatchObject({ id: 'L', opponent: 'Tigers', gameDate: open.gameDate, battingOrder: ['A', 'B'], absentPlayerIDs: [], status: 'draft' });
+    expect(l.innings).toEqual([{ assignments: { A: 'P' } }, { assignments: { A: 'SS', B: 'Bench' } }, { assignments: {} }]);
+    expect(l.lastFinalizedBy).toBeUndefined();
+    expect(l.defaultTemplateID).toBeUndefined();
+    // A spot the team no longer plays comes back open; the bench is kept.
+    expect(copyGameLog(open, log, players, 3, ['P']).innings[1].assignments).toEqual({ B: 'Bench' });
+  });
+
+  it('says what copying replaces, and mentions absences and old players only when there are some', () => {
+    const now = { ...log, battingOrder: ['A'] };
+    expect(copyMessage(lineup(), now, players)).toBe('This replaces the batting order and positions in your game vs Tigers.');
+    expect(copyMessage(lineup({ opponent: '', absentPlayerIDs: ['C'] }), { ...log, battingOrder: ['A', 'GONE'] }, players))
+      .toBe('This replaces the batting order and positions in your current game. Anyone marked absent goes back in the lineup. Players no longer on your roster are skipped.');
   });
 
   it('names it after the opponent', () => {

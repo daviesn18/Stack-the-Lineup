@@ -16,7 +16,7 @@ import type { GateContext, GateState, ProFeature } from '@/workbench/proGate';
 import { useWorkbench } from '@/workbench/state';
 import { C } from '@/workbench/theme';
 
-import { GameDetailsForm, NewGameForm } from './GameForms';
+import { ArchiveForm, ArchiveTool, GameDetailsForm, NewGameForm } from './GameForms';
 import { Pill, Section, Toggle } from './parts';
 import { PrintButtons } from './Printouts';
 import { dropIndex, shiftOf } from './reorder';
@@ -27,7 +27,7 @@ import { Sheet } from './Sheet';
 
 const ROW = 56;
 
-type GameForm = 'details' | 'schedule' | 'templates' | 'new';
+type GameForm = 'details' | 'schedule' | 'templates' | 'new' | 'archive';
 type GateOf = (f: ProFeature, ctx?: GateContext) => GateState;
 
 export function LineupScreen({ editable, syncing, gateOf }: { editable: boolean; syncing: boolean; gateOf: GateOf }) {
@@ -56,7 +56,10 @@ export function LineupScreen({ editable, syncing, gateOf }: { editable: boolean;
 
   return (
     <>
-    <Screen title="Lineup Builder" tools={editable && <Tool label="New game" onPress={() => setForm('new')}><CalendarPlus size={24} color={c.accent} /></Tool>} still={!!drag} footer={w.players.length > 0 && <PrintButtons gateOf={gateOf} />}>
+    <Screen title="Lineup Builder" tools={editable && <>
+      <Tool label="New game" onPress={() => setForm('new')}><CalendarPlus size={24} color={c.accent} /></Tool>
+      <ArchiveTool onOpen={() => setForm('archive')} />
+    </>} still={!!drag} footer={w.players.length > 0 && <PrintButtons gateOf={gateOf} />}>
       <GameCard editable={editable} onOpen={setForm} />
       {w.players.length === 0 && <Notice>This team has no players yet. Add them on the Players tab.</Notice>}
       {w.players.length > 0 && (
@@ -118,6 +121,7 @@ export function LineupScreen({ editable, syncing, gateOf }: { editable: boolean;
     {form === 'details' && <GameDetailsForm onClose={close} />}
     {form === 'schedule' && <ScheduleForm editable={editable} syncing={syncing} onClose={close} />}
     {form === 'templates' && <TemplatesForm onClose={close} />}
+    {form === 'archive' && <ArchiveForm gateOf={gateOf} onClose={close} />}
     {form === 'new' && <NewGameForm gateOf={gateOf} onClose={close} onStarted={close} />}
     </>
   );

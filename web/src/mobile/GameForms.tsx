@@ -3,7 +3,7 @@
 // rules are the web dialogs' (NewGameDialog, CalendarSyncDialog, GameLogDetail).
 
 import { DateTimePickerAndroid } from '@react-native-community/datetimepicker';
-import { Minus, Plus, X } from 'lucide-react-native';
+import { Archive, Minus, Plus, X } from 'lucide-react-native';
 import { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
@@ -23,6 +23,7 @@ import { useWorkbench } from '@/workbench/state';
 
 import { plainError } from './connection';
 import { Form, Line, Section, ToggleLine, useCanSave } from './parts';
+import { Tool } from './Screen';
 import { Sheet } from './Sheet';
 
 /** Date and time, each opening Android's own picker. */
@@ -68,16 +69,11 @@ export function GameDetailsForm({ onClose }: { onClose(): void }) {
   );
 }
 
-export function NewGameForm({ gateOf, onClose, onStarted }: { gateOf(f: ProFeature): GateState; onClose(): void; onStarted(): void }) {
+/** What archiving the open game asks for: innings played, pitch counts and notes. */
+function useArchive(gateOf: (f: ProFeature) => GateState) {
   const w = useWorkbench();
   const c = usePalette();
-  const { startNewGame } = useTeam();
-  const canSave = useCanSave();
   const l = w.lineup;
-  const canArchive = hasGameDetails(l);
-  const [opponent, setOpponent] = useState('');
-  const [when, setWhen] = useState(() => defaultNextDate(l.gameDate));
-  const [archive, setArchive] = useState(false);
   // The server caps innings played at the team's game length, so offer no more than that.
   const most = Math.min(l.innings.length, w.team.gameInningCount);
   const [innings, setInnings] = useState(most);
@@ -85,21 +81,110 @@ export function NewGameForm({ gateOf, onClose, onStarted }: { gateOf(f: ProFeatu
   const [counts, setCounts] = useState<Counts>({});
   const [notes, setNotes] = useState('');
   const pitch = gateOf('pitch_tracking');
-  const archiving = archive && canArchive;
-  const over = archiving && pitch === 'open' && overLimit(pitchers, counts).length > 0;
-  const thisGame = l.opponent ? `vs ${l.opponent}` : 'this game';
   const day = gameWhen(l.gameDate).split(' · ')[0];
+  return {
+    day,
+    /** "Archived the Tigers game", or "Archived the Sat, May 16 game" with no opponent. */
+    done: `Archived the ${l.opponent || day} game`,
+    saves: `Saves its positions, innings played${pitch === 'open' ? ' and pitch counts' : ''} to season history.`,
+    over: pitch === 'open' && overLimit(pitchers, counts).length > 0,
+    dirty: !!notes.trim() || Object.values(counts).some((n) => n !== ''),
+    input: () => ({ inningsPlayed: innings, notes, pitchCounts: pitch === 'open' ? countsToSave(pitchers, counts) : {} }),
+    inningsRow: (
+      <Line>
+        <View style={{ flex: 1 }}>
+          <Text style={{ color: c.ink, fontSize: 16 }}>Innings played</Text>
+          <Text style={{ color: c.muted, fontSize: 14 }}>Only these count toward season stats.</Text>
+        </View>
+        <Step icon="minus" label="One inning fewer" disabled={innings <= 1} onPress={() => setInnings(innings - 1)} />
+        <Text accessibilityLabel={`${innings} innings played`} style={{ color: c.ink, fontSize: 18, fontWeight: '700', minWidth: 22, textAlign: 'center' }}>{innings}</Text>
+        <Step icon="plus" label="One inning more" disabled={innings >= most} onPress={() => setInnings(innings + 1)} />
+      </Line>
+    ),
+    rest: <>
+      {pitch === 'locked' && <Text style={{ color: c.muted, fontSize: 14 }}>Pitch counts, with weekly limits and rest days, are part of Pro.</Text>}
+      {pitch === 'open' && (
+        <PitchCounts ids={pitchers} setIds={setPitchers} counts={counts} setCounts={setCounts}
+          people={w.players.map((p) => ({ id: p.id, name: displayName(p), warning: p.leagueAge === undefined ? 'Add a league age on the Players tab to track rest' : undefined }))}
+          empty="Nobody pitched in this lineup. Add a pitcher to record a count." />
+      )}
+      <NotesBox value={notes} onChange={setNotes} />
+    </>,
+  };
+}
+
+/** Saves the open game to History and clears it for the next one, without setting that one up (iOS ArchiveGameSheet). */
+export function ArchiveForm({ gateOf, onClose }: { gateOf(f: ProFeature): GateState; onClose(): void }) {
+  const w = useWorkbench();
+  const c = usePalette();
+  const { startNewGame } = useTeam();
+  const canSave = useCanSave();
+  const a = useArchive(gateOf);
+  const l = w.lineup;
+  // Never the old date: pitcher rest is worked out for the open game's day, so
+  // today's pitchers would still look fresh.
+  const [next] = useState(() => defaultNextDate(l.gameDate));
+  const save = () => {
+    if (!canSave()) return;
+    startNewGame({ opponent: '', gameDate: next }, a.input());
+    w.clearFillNotes();
+    w.setInning(0);
+    w.showToast(`${a.done}. It's in History.`);
+    onClose();
+  };
+  return (
+    <Form title="Archive game" save="Archive" saveDisabled={a.over} dirty={a.dirty} onSave={save} onClose={onClose}>
+      <Section>
+        <Line first>
+          <View style={{ flex: 1 }}>
+            <Text style={{ color: c.ink, fontSize: 17, fontWeight: '600' }}>{l.opponent ? `vs ${l.opponent}` : 'No opponent'}</Text>
+            <Text style={{ color: c.muted, fontSize: 14 }}>{a.day} · {w.active.length === 1 ? '1 player' : `${w.active.length} players`}</Text>
+          </View>
+        </Line>
+        {a.inningsRow}
+      </Section>
+      {a.rest}
+      <Text style={{ color: c.muted, fontSize: 14, paddingHorizontal: 4 }}>
+        Archiving saves this game to History and clears the positions. The batting order stays. Your next game is set for {gameWhen(next).split(' · ')[0]}, and you can change that in game details.
+      </Text>
+    </Form>
+  );
+}
+
+/** Opens ArchiveForm, or says why there's nothing to archive. */
+export function ArchiveTool({ onOpen }: { onOpen(): void }) {
+  const w = useWorkbench();
+  const c = usePalette();
+  return (
+    <Tool label="Archive game" onPress={() => (hasGameDetails(w.lineup) ? onOpen() : w.showToast('Add an opponent or positions before archiving'))}>
+      <Archive size={23} color={c.accent} />
+    </Tool>
+  );
+}
+
+export function NewGameForm({ gateOf, onClose, onStarted }: { gateOf(f: ProFeature): GateState; onClose(): void; onStarted(): void }) {
+  const w = useWorkbench();
+  const c = usePalette();
+  const { startNewGame } = useTeam();
+  const canSave = useCanSave();
+  const a = useArchive(gateOf);
+  const l = w.lineup;
+  const canArchive = hasGameDetails(l);
+  const [opponent, setOpponent] = useState('');
+  const [when, setWhen] = useState(() => defaultNextDate(l.gameDate));
+  const [archive, setArchive] = useState(false);
+  const archiving = archive && canArchive;
 
   const start = () => {
     if (!canSave()) return;
-    startNewGame({ opponent, gameDate: when }, archiving ? { inningsPlayed: innings, notes, pitchCounts: pitch === 'open' ? countsToSave(pitchers, counts) : {} } : undefined);
+    startNewGame({ opponent, gameDate: when }, archiving ? a.input() : undefined);
     const next = opponent.trim() ? `vs ${opponent.trim()}` : 'the next game';
-    w.showToast(archiving ? `Archived ${l.opponent ? thisGame : `the ${day} game`}. Set up ${next}.` : `Set up ${next}.`);
+    w.showToast(archiving ? `${a.done}. Set up ${next}.` : `Set up ${next}.`);
     onStarted();
   };
 
   return (
-    <Form title="New game" save="Start" saveDisabled={over} dirty={!!(opponent.trim() || notes.trim() || Object.values(counts).some((n) => n !== ''))} onSave={start} onClose={onClose}>
+    <Form title="New game" save="Start" saveDisabled={archiving && a.over} dirty={!!opponent.trim() || a.dirty} onSave={start} onClose={onClose}>
       <View style={{ gap: 6 }}>
         <Field label="Next opponent" value={opponent} onChangeText={setOpponent} placeholder="Who you're playing" autoCapitalize="words" />
         <Text style={{ color: c.muted, fontSize: 13 }}>The batting order carries over.</Text>
@@ -107,32 +192,16 @@ export function NewGameForm({ gateOf, onClose, onStarted }: { gateOf(f: ProFeatu
       <WhenRow value={when} onChange={setWhen} />
 
       {canArchive && (
-        <Section title={l.opponent ? `Last game · vs ${l.opponent}, ${day}` : `Last game · ${day}`}>
-          <ToggleLine title={`Archive ${thisGame}`} on={archive} onChange={setArchive}
-            detail={archiving ? `Saves its positions, innings played${pitch === 'open' ? ' and pitch counts' : ''} to season history.` : 'Season stats and pitcher rest only count archived games.'} />
-          {archiving && (
-            <Line>
-              <View style={{ flex: 1 }}>
-                <Text style={{ color: c.ink, fontSize: 16 }}>Innings played</Text>
-                <Text style={{ color: c.muted, fontSize: 14 }}>Only these count toward season stats.</Text>
-              </View>
-              <Step icon="minus" label="One inning fewer" disabled={innings <= 1} onPress={() => setInnings(innings - 1)} />
-              <Text accessibilityLabel={`${innings} innings played`} style={{ color: c.ink, fontSize: 18, fontWeight: '700', minWidth: 22, textAlign: 'center' }}>{innings}</Text>
-              <Step icon="plus" label="One inning more" disabled={innings >= most} onPress={() => setInnings(innings + 1)} />
-            </Line>
-          )}
+        <Section title={l.opponent ? `Last game · vs ${l.opponent}, ${a.day}` : `Last game · ${a.day}`}>
+          <ToggleLine title={`Archive ${l.opponent ? `vs ${l.opponent}` : 'this game'}`} on={archive} onChange={setArchive}
+            detail={archiving ? a.saves : 'Season stats and pitcher rest only count archived games.'} />
+          {archiving && a.inningsRow}
         </Section>
       )}
       {canArchive && !archiving && (
         <Notice kind="warn">Unless you archive it, the last game&apos;s positions are cleared for good and it won&apos;t count toward season stats or pitcher rest.</Notice>
       )}
-      {archiving && pitch === 'locked' && <Text style={{ color: c.muted, fontSize: 14 }}>Pitch counts, with weekly limits and rest days, are part of Pro.</Text>}
-      {archiving && pitch === 'open' && (
-        <PitchCounts ids={pitchers} setIds={setPitchers} counts={counts} setCounts={setCounts}
-          people={w.players.map((p) => ({ id: p.id, name: displayName(p), warning: p.leagueAge === undefined ? 'Add a league age on the Players tab to track rest' : undefined }))}
-          empty="Nobody pitched in this lineup. Add a pitcher to record a count." />
-      )}
-      {archiving && <NotesBox value={notes} onChange={setNotes} />}
+      {archiving && a.rest}
     </Form>
   );
 }
