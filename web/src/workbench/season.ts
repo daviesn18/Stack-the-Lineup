@@ -6,10 +6,24 @@ import { displayName, isInfield, isOutfield, type FieldPosition, type GameLog, t
 /** The innings actually played in an archived game. */
 const playedInnings = (g: GameLog) => g.innings.slice(0, g.inningsPlayed || g.innings.length);
 
+export interface PlayerTotals {
+  /** Archived games they were on the roster for (iOS gamesPlayed). */
+  games: number;
+  innings: number; infield: number; outfield: number; bench: number;
+  played: Set<FieldPosition>;
+  /** Innings at each position. */
+  at: Partial<Record<FieldPosition, number>>;
+}
+
 export function seasonTotals(players: Player[], logs: GameLog[]) {
-  const out = new Map<string, { infield: number; outfield: number; bench: number; played: Set<FieldPosition> }>();
-  for (const p of players) out.set(p.id, { infield: 0, outfield: 0, bench: 0, played: new Set() });
+  const out = new Map<string, PlayerTotals>();
+  for (const p of players) out.set(p.id, { games: 0, innings: 0, infield: 0, outfield: 0, bench: 0, played: new Set(), at: {} });
   for (const g of logs) {
+    // An imported game may have no snapshot, so whoever has a position counts too.
+    for (const id of new Set([...g.playerSnapshot.map((s) => s.id), ...playedInnings(g).flatMap((inn) => Object.keys(inn.assignments))])) {
+      const t = out.get(id);
+      if (t) t.games++;
+    }
     for (const inn of playedInnings(g)) {
       for (const [pid, pos] of Object.entries(inn.assignments)) {
         const t = out.get(pid);
@@ -17,12 +31,18 @@ export function seasonTotals(players: Player[], logs: GameLog[]) {
         if (isInfield(pos)) t.infield++;
         else if (isOutfield(pos)) t.outfield++;
         else if (pos === 'Bench') t.bench++;
+        t.innings++;
+        t.at[pos] = (t.at[pos] ?? 0) + 1;
         t.played.add(pos);
       }
     }
   }
   return out;
 }
+
+/** Positions a player hasn't had yet, once there are three games to go on. Ones marked Never don't count (iOS positionGaps). */
+export const neverPlayed = (p: Player, t: PlayerTotals, positions: FieldPosition[]): FieldPosition[] =>
+  t.games < 3 ? [] : positions.filter((pos) => !t.at[pos] && p.positionPreferences[pos] !== 'Never');
 
 /** The schema's limit (pitch_counts.pitches). */
 export const MAX_PITCHES = 200;
@@ -78,6 +98,12 @@ export function defaultNextDate(current: Date): Date {
 
 /** GameChanger refreshes its feed every few hours, so a schedule older than this is pulled again. */
 export const STALE_MS = 5 * 60 * 60 * 1000;
+
+/** After an .ics file, which has nothing to stay in sync with. */
+export function importedMessage(r: { added: number; updated: number }) {
+  if (!r.added && !r.updated) return 'Those games are already in your schedule.';
+  return [r.added && `Added ${r.added} ${r.added === 1 ? 'game' : 'games'}`, r.updated && `${r.added ? 'updated' : 'Updated'} ${r.updated}`].filter(Boolean).join(', ');
+}
 
 export function syncedMessage(r: { added: number; updated: number }) {
   if (!r.added && !r.updated) return 'Your schedule is up to date.';

@@ -25,13 +25,13 @@ import { ArchiveForm, ArchiveTool } from './GameForms';
 import { Dismissible, proOnly } from './parts';
 import { Screen, Tool } from './Screen';
 import { Sheet } from './Sheet';
-import { inningState, pickerRows } from './spots';
+import { inningState, pickerRows, type PickerRow } from './spots';
 import { pitchInfo } from './pitchers';
 import { PitcherSheet, usePitchRules, usePlace } from './Pitching';
 import { PickName, QuickSetSheet, SummaryIssues, useSummary, type Cell } from './SummaryGrid';
 import { SaveTemplateForm, SaveTemplateRow } from './Templates';
 
-type Open = { kind: 'spot'; pos: FieldPosition } | { kind: 'player'; id: string } | { kind: 'cell'; cell: Cell } | { kind: 'pitcher'; id: string } | { kind: 'issues' } | { kind: 'template' } | { kind: 'fill' } | { kind: 'archive' } | null;
+type Open = { kind: 'spot'; pos: FieldPosition } | { kind: 'player'; id: string } | { kind: 'cell'; cell: Cell } | { kind: 'pitcher'; id: string } | { kind: 'add'; to: 'Bench' | 'ABS' } | { kind: 'issues' } | { kind: 'template' } | { kind: 'fill' } | { kind: 'archive' } | null;
 
 export function DefenseScreen({ editable, gateOf }: { editable: boolean; gateOf(f: ProFeature, ctx?: GateContext): GateState }) {
   const w = useWorkbench();
@@ -92,10 +92,10 @@ export function DefenseScreen({ editable, gateOf }: { editable: boolean; gateOf(
       {w.fillNotes?.noticeMessage && <Dismissible text={w.fillNotes.noticeMessage} onPress={w.clearFillNotes} />}
       {grid ? <>{summary.body}<SummaryIssues started={started} /></> : <>
       <Field editable={editable} onPick={(pos) => setOpen({ kind: 'spot', pos })} />
-      <Group title="Bench" tag="BN" empty="Nobody on the bench" players={bench} editable={editable} onPick={(id) => setOpen({ kind: 'player', id })} />
-      {away.length > 0 && (
-        <Group title="Late arrival / early departure" tag="ABS" empty="" players={away} editable={editable} onPick={(id) => setOpen({ kind: 'player', id })} />
-      )}
+      <Group title="Bench" tag="BN" empty="Nobody on the bench" players={bench} editable={editable} onPick={(id) => setOpen({ kind: 'player', id })}
+        add="+ Bench" onAdd={() => setOpen({ kind: 'add', to: 'Bench' })} />
+      <Group title="Late arrival / early departure" tag="ABS" empty="Everyone's here this inning" players={away} editable={editable} onPick={(id) => setOpen({ kind: 'player', id })}
+        add="+ Absent" onAdd={() => setOpen({ kind: 'add', to: 'ABS' })} />
       </>}
       {editable && started && (
         <Pressable accessibilityRole="button" onPress={clear} style={({ pressed }) => [styles.clear, { borderColor: c.danger, backgroundColor: c.dangerSoft, opacity: pressed ? 0.6 : 1 }]}>
@@ -105,6 +105,7 @@ export function DefenseScreen({ editable, gateOf }: { editable: boolean; gateOf(
       )}
       {editable && w.players.length > 0 && <SaveTemplateRow gateOf={gateOf} onOpen={() => setOpen({ kind: 'template' })} />}
       {open?.kind === 'spot' && <SpotSheet pos={open.pos} showPreferences={gateOf('player_preferences') === 'open'} onClose={close} />}
+      {open?.kind === 'add' && <AddSheet to={open.to} onClose={close} />}
       {open?.kind === 'player' && w.byId.has(open.id) && <PlayerSheet player={w.byId.get(open.id)!} onClose={close} />}
       {open?.kind === 'cell' && <QuickSetSheet cell={open.cell} showPreferences={gateOf('player_preferences') === 'open'} onClose={close} />}
       {open?.kind === 'pitcher' && w.byId.has(open.id) && <PitcherSheet player={w.byId.get(open.id)!} onClose={close} />}
@@ -202,8 +203,8 @@ function Field({ editable, onPick }: { editable: boolean; onPick(pos: FieldPosit
   );
 }
 
-function Group({ title, tag, empty, players, editable, onPick }: {
-  title: string; tag: string; empty: string; players: Player[]; editable: boolean; onPick(id: string): void;
+function Group({ title, tag, empty, players, editable, onPick, add, onAdd }: {
+  title: string; tag: string; empty: string; players: Player[]; editable: boolean; onPick(id: string): void; add: string; onAdd(): void;
 }) {
   const w = useWorkbench();
   const c = usePalette();
@@ -222,7 +223,13 @@ function Group({ title, tag, empty, players, editable, onPick }: {
             </Pressable>
           );
         })}
-        {players.length === 0 && <Text style={{ color: c.muted, fontSize: 15, paddingHorizontal: 4 }}>{empty}</Text>}
+        {editable && w.active.length > 0 && (
+          <Pressable onPress={onAdd} accessibilityRole="button" accessibilityLabel={tag === 'BN' ? 'Add to the bench' : 'Mark someone absent this inning'}
+            style={({ pressed }) => [styles.add, { borderColor: C.gray3, opacity: pressed ? 0.6 : 1 }]}>
+            <Text style={{ color: c.accent, fontSize: 15, fontWeight: '600' }}>{add}</Text>
+          </Pressable>
+        )}
+        {players.length === 0 && !(editable && w.active.length > 0) && <Text style={{ color: c.muted, fontSize: 15, paddingHorizontal: 4 }}>{empty}</Text>}
       </View>
     </View>
   );
@@ -241,16 +248,42 @@ function SpotSheet({ pos, showPreferences, onClose }: { pos: FieldPosition; show
           <Text style={{ color: c.accent, fontSize: 16, fontWeight: '600' }}>Move {holder.firstName} to the bench</Text>
         </Pressable>
       )}
-      {rows.filter((r) => r.player.id !== holder?.id).map(({ player: p, now, tier }) => (
-        <Pressable key={p.id} accessibilityRole="button" style={({ pressed }) => [styles.row, { borderTopColor: c.line, borderTopWidth: StyleSheet.hairlineWidth, backgroundColor: pressed ? c.accentSoft : 'transparent' }]}
-          onPress={() => { onClose(); place(p.id, [w.inning], pos, 'picker'); }}>
-          <PickName player={p} pos={pos} />
-          {tier && <View style={[styles.tier, { backgroundColor: TIER_STYLE[tier].bg }]}><Text style={{ color: TIER_STYLE[tier].fg, fontSize: 12, fontWeight: '600' }}>{tier}</Text></View>}
-          <View style={[styles.now, { backgroundColor: now && now !== 'Bench' ? badgeColor(now) : C.gray5 }]}>
-            <Text style={{ color: now && now !== 'Bench' ? '#fff' : '#3C3C43', fontSize: 12, fontWeight: '700' }}>{now ?? '—'}</Text>
-          </View>
-        </Pressable>
+      {rows.filter((r) => r.player.id !== holder?.id).map((r) => (
+        <PickRow key={r.player.id} row={r} pos={pos} onPress={() => { onClose(); place(r.player.id, [w.inning], pos, 'picker'); }} />
       ))}
+    </Sheet>
+  );
+}
+
+/** Someone who could go in a spot, and where they are now. */
+function PickRow({ row: { player: p, now, tier }, pos, onPress }: { row: PickerRow; pos: FieldPosition; onPress(): void }) {
+  const c = usePalette();
+  return (
+    <Pressable accessibilityRole="button" onPress={onPress}
+      style={({ pressed }) => [styles.row, { borderTopColor: c.line, borderTopWidth: StyleSheet.hairlineWidth, backgroundColor: pressed ? c.accentSoft : 'transparent' }]}>
+      <PickName player={p} pos={pos} />
+      {tier && <View style={[styles.tier, { backgroundColor: TIER_STYLE[tier].bg }]}><Text style={{ color: TIER_STYLE[tier].fg, fontSize: 12, fontWeight: '600' }}>{tier}</Text></View>}
+      <View style={[styles.now, { backgroundColor: now && now !== 'Bench' ? badgeColor(now) : C.gray5 }]}>
+        <Text style={{ color: now && now !== 'Bench' ? '#fff' : '#3C3C43', fontSize: 12, fontWeight: '700' }}>{now ?? '—'}</Text>
+      </View>
+    </Pressable>
+  );
+}
+
+/** Sends someone to the bench, or marks them absent, for this inning. */
+function AddSheet({ to, onClose }: { to: 'Bench' | 'ABS'; onClose(): void }) {
+  const w = useWorkbench();
+  const c = usePalette();
+  const place = usePlace();
+  // Anyone without a spot is already listed on the bench.
+  const rows = pickerRows({ lineup: w.lineup, active: w.active, inning: w.inning, pos: to, showPreferences: false })
+    .filter((r) => to === 'ABS' || r.now !== undefined);
+  return (
+    <Sheet title={`${to === 'Bench' ? 'Bench' : 'Absent'} · Inning ${w.inning + 1}`} subtitle={to === 'Bench' ? 'Choose who sits' : 'Choose who misses this inning'} onClose={onClose}>
+      {rows.map((r) => <PickRow key={r.player.id} row={r} pos={to} onPress={() => { onClose(); place(r.player.id, [w.inning], to, 'picker'); }} />)}
+      {rows.length === 0 && (
+        <Text style={{ color: c.muted, fontSize: 16, paddingHorizontal: 20, paddingVertical: 14 }}>{to === 'Bench' ? "Everyone's already on the bench." : "Everyone's already absent."}</Text>
+      )}
     </Sheet>
   );
 }
@@ -321,6 +354,7 @@ const styles = StyleSheet.create({
   name: { maxWidth: SPOT_W - 6, borderRadius: 8, paddingHorizontal: 8, paddingVertical: 2 },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   chip: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 8, borderWidth: 1, borderRadius: 22, paddingLeft: 10, paddingRight: 16 },
+  add: { minHeight: 44, justifyContent: 'center', borderWidth: 1.5, borderStyle: 'dashed', borderRadius: 22, paddingHorizontal: 16 },
   tag: { borderRadius: 6, paddingHorizontal: 6, paddingVertical: 3 },
   clear: { minHeight: 50, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, borderWidth: StyleSheet.hairlineWidth, borderRadius: 14 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 52, paddingHorizontal: 20, paddingVertical: 8 },

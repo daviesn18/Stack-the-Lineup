@@ -7,7 +7,7 @@ import { Alert, Pressable, ScrollView, Share, StyleSheet, View } from 'react-nat
 
 import { buildRecap, issueSentence, pitchingSentence, recapSummary } from '@/core/gameRecap';
 import { completeBattingOrder, shortName } from '@/core/lineupOps';
-import type { FieldPosition, GameLog } from '@/core/model';
+import { displayName, isInfield, POSITION_NAMES, type FieldPosition, type GameLog, type Player } from '@/core/model';
 import { signal } from '@/data/analytics';
 import { copyGameLog, copyMessage, lineupFromGameLog, lineupHasContent, templateNameForLog } from '@/core/templates';
 import { useTeam } from '@/data/teamStore';
@@ -15,12 +15,12 @@ import { Notice, usePalette } from '@/ui/kit';
 import { Text } from '@/ui/text';
 import { plural } from '@/workbench/gameStatus';
 import type { GateContext, GateState, ProFeature } from '@/workbench/proGate';
-import { peopleIn, seasonTotals } from '@/workbench/season';
+import { neverPlayed, peopleIn, seasonTotals, type PlayerTotals } from '@/workbench/season';
 import { useWorkbench, type HistView } from '@/workbench/state';
 import { badgeColor, C } from '@/workbench/theme';
 
 import { NotesForm, PitchCountsForm } from './GameForms';
-import { Line, Section, Segmented, useCanSave } from './parts';
+import { Line, Pill, Section, Segmented, useCanSave } from './parts';
 import { Screen } from './Screen';
 import { SaveTemplateForm, SaveTemplateRow } from './Templates';
 
@@ -78,27 +78,64 @@ function Games() {
   );
 }
 
+/** A card for each player, as on the iPhone: totals, innings at each position, and spots they haven't had. */
 function Players({ totals }: { totals: Totals }) {
   const w = useWorkbench();
+  const list = w.players.filter((p) => totals.get(p.id)!.games > 0).sort((a, b) => displayName(a).localeCompare(displayName(b)));
+  if (!list.length) return <Notice>Nobody on the roster has played in an archived game yet.</Notice>;
+  return <>{list.map((p) => <PlayerCard key={p.id} p={p} t={totals.get(p.id)!} />)}</>;
+}
+
+function PlayerCard({ p, t }: { p: Player; t: PlayerTotals }) {
+  const { positions } = useWorkbench();
   const c = usePalette();
-  const head = [styles.number, { color: c.muted, fontSize: 12, fontWeight: '600' as const }];
+  const most = Math.max(1, ...positions.map((pos) => t.at[pos] ?? 0));
+  const gaps = neverPlayed(p, t, positions);
+  const stats = [[t.innings, 'innings', c.ink], [t.bench, 'bench', c.danger], [t.infield, 'infield', C.blue], [t.outfield, 'outfield', C.green]] as const;
+  const at = positions.filter((pos) => t.at[pos]).map((pos) => `${POSITION_NAMES[pos]} ${t.at[pos]}`).join(', ');
   return (
-    <Section title="Innings this season">
-      <Line first>
-        <Text style={{ flex: 1, color: c.muted, fontSize: 12, fontWeight: '600' }}>Player</Text>
-        <Text maxFontSizeMultiplier={1.2} style={head}>Infield</Text><Text maxFontSizeMultiplier={1.2} style={head}>Outfield</Text><Text maxFontSizeMultiplier={1.2} style={head}>Bench</Text>
-      </Line>
-      {w.players.map((p) => {
-        const t = totals.get(p.id)!;
-        return (
-          <Line key={p.id}>
-            <Text numberOfLines={1} style={{ flex: 1, color: c.ink, fontSize: 16 }}>{shortName(p)}</Text>
-            <Text style={[styles.number, { color: C.blue }]}>{t.infield}</Text>
-            <Text style={[styles.number, { color: C.green }]}>{t.outfield}</Text>
-            <Text style={[styles.number, { color: c.muted }]}>{t.bench}</Text>
-          </Line>
-        );
-      })}
+    <Section>
+      <View accessible accessibilityLabel={`${displayName(p)}, ${plural(t.games, 'game')}. ${stats.map(([n, what]) => `${n} ${what}`).join(', ')}. ${at}${gaps.length ? `. Never played ${gaps.map((g) => POSITION_NAMES[g]).join(', ')}` : ''}`} style={styles.playerCard}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+          <View style={[styles.avatar, { backgroundColor: c.accentSoft }]}>
+            <Text maxFontSizeMultiplier={1.2} style={{ color: c.accent, fontSize: 14, fontWeight: '700' }}>{`${p.firstName.charAt(0)}${p.lastName.charAt(0)}`.toUpperCase() || '?'}</Text>
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text numberOfLines={1} style={{ color: c.ink, fontSize: 17, fontWeight: '600' }}>{displayName(p)}</Text>
+            <Text style={{ color: c.muted, fontSize: 14 }}>{plural(t.games, 'game')} played</Text>
+          </View>
+        </View>
+        <View style={{ flexDirection: 'row', gap: 6 }}>
+          {stats.map(([n, what, color]) => (
+            <View key={what} style={[styles.stat, { backgroundColor: c.ground }]}>
+              <Text maxFontSizeMultiplier={1.3} style={{ color, fontSize: 18, fontWeight: '700' }}>{n}</Text>
+              <Text numberOfLines={1} maxFontSizeMultiplier={1.15} style={{ color: c.muted, fontSize: 12 }}>{what}</Text>
+            </View>
+          ))}
+        </View>
+        <View style={{ gap: 5 }}>
+          <Text style={{ color: c.muted, fontSize: 14 }}>Innings at position</Text>
+          {positions.map((pos) => {
+            const n = t.at[pos] ?? 0;
+            const never = p.positionPreferences[pos] === 'Never' && !n;
+            return (
+              <View key={pos} style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                <Text maxFontSizeMultiplier={1.2} style={{ width: 36, color: never ? C.gray3 : c.muted, fontSize: 13 }}>{pos}</Text>
+                <View style={[styles.track, { backgroundColor: c.line, opacity: never ? 0.45 : 1 }]}>
+                  <View style={{ width: `${(100 * n) / most}%`, height: 8, borderRadius: 4, backgroundColor: isInfield(pos) ? C.blue : C.green }} />
+                </View>
+                <Text maxFontSizeMultiplier={1.2} style={{ width: 26, textAlign: 'right', color: never ? C.gray3 : c.muted, fontSize: 13 }}>{never ? '—' : n}</Text>
+              </View>
+            );
+          })}
+        </View>
+        {gaps.length > 0 && (
+          <View style={[styles.gaps, { borderTopColor: c.line }]}>
+            <Text style={{ color: c.muted, fontSize: 14 }}>Never played</Text>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>{gaps.map((g) => <Pill key={g} text={g} color="orange" />)}</View>
+          </View>
+        )}
+      </View>
     </Section>
   );
 }
@@ -295,7 +332,10 @@ function PositionGrid({ log, people, batters }: { log: GameLog; people: { id: st
 }
 
 const styles = StyleSheet.create({
-  number: { width: 58, textAlign: 'right', fontSize: 16, fontWeight: '600' },
+  playerCard: { padding: 16, gap: 14 },
+  avatar: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center' },
+  stat: { flex: 1, alignItems: 'center', borderRadius: 10, paddingVertical: 7, paddingHorizontal: 2 },
+  gaps: { gap: 8, borderTopWidth: StyleSheet.hairlineWidth, paddingTop: 12 },
   coverRow: { flexDirection: 'row', alignItems: 'center', minHeight: 28 },
   dot: { width: 13, height: 13, borderRadius: 7, borderWidth: 1.5 },
   track: { flex: 1, height: 8, borderRadius: 4, overflow: 'hidden' },

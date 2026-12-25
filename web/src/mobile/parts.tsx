@@ -88,9 +88,9 @@ export function ToggleLine({ title, detail, on, disabled, onChange }: { title: s
   );
 }
 
-export function Pill({ text, color }: { text: string; color: 'green' | 'gray' | 'red' | 'teal' }) {
+export function Pill({ text, color }: { text: string; color: 'green' | 'gray' | 'red' | 'teal' | 'orange' }) {
   const c = usePalette();
-  const dot = { green: '#34C759', gray: '#8E8E93', red: '#FF3B30', teal: '#30B0C7' }[color];
+  const dot = { green: '#34C759', gray: '#8E8E93', red: '#FF3B30', teal: '#30B0C7', orange: '#FF9500' }[color];
   return (
     <View style={[styles.pill, { borderColor: c.line }]}>
       <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: dot }} />

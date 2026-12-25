@@ -6,7 +6,7 @@ import { ActivityIndicator, View } from 'react-native';
 
 import { scheduledTitle, upcomingGames } from '@/core/schedule';
 import { useTeam } from '@/data/teamStore';
-import { usePalette } from '@/ui/kit';
+import { Notice, usePalette } from '@/ui/kit';
 import { Text } from '@/ui/text';
 import { gameWhen } from '@/workbench/gameStatus';
 import { STALE_MS } from '@/workbench/season';
@@ -21,6 +21,7 @@ export function ScheduleForm({ editable, syncing, onClose }: { editable: boolean
   const { data, openScheduledGame } = useTeam();
   const canSave = useCanSave();
   const [calendar, setCalendar] = useState(false);
+  const [done, setDone] = useState<string | null>(null);
   const [opening, setOpening] = useState<string | null>(null);
   const linked = !!data?.calendar.url;
   const games = upcomingGames(data?.scheduledGames ?? []).filter((g) => g.id !== data?.currentGameId);
@@ -33,7 +34,8 @@ export function ScheduleForm({ editable, syncing, onClose }: { editable: boolean
 
   return (
     <Form title="Schedule" dirty={false} onClose={onClose}>
-      <Section title="Coming up" action={!editable ? undefined : syncing ? 'Syncing…' : linked ? 'Sync' : 'Import'} onAction={() => setCalendar(true)}>
+      {done && <Notice>{done}</Notice>}
+      <Section title="Coming up" action={!editable ? undefined : syncing ? 'Syncing…' : linked ? 'Sync' : 'Import'} onAction={() => { setDone(null); setCalendar(true); }}>
         {games.map((g, i) => {
           const saved = data?.savedGames[g.id];
           const title = scheduledTitle(g);
@@ -53,12 +55,12 @@ export function ScheduleForm({ editable, syncing, onClose }: { editable: boolean
         {games.length === 0 && (
           <Line first>
             <Text style={{ flex: 1, color: c.muted, fontSize: 15 }}>
-              {linked || !editable ? 'No other games coming up.' : 'Import your GameChanger calendar to pick games from your schedule. Each game keeps its own lineup.'}
+              {linked || !editable ? 'No other games coming up.' : 'Import your GameChanger calendar or an .ics file to pick games from your schedule. Each game keeps its own lineup.'}
             </Text>
           </Line>
         )}
       </Section>
-      {calendar && <CalendarForm onClose={() => setCalendar(false)} />}
+      {calendar && <CalendarForm onDone={setDone} onClose={() => setCalendar(false)} />}
     </Form>
   );
 }

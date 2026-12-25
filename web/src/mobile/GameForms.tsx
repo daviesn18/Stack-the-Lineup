@@ -3,6 +3,7 @@
 // rules are the web dialogs' (NewGameDialog, CalendarSyncDialog, GameLogDetail).
 
 import { DateTimePickerAndroid } from '@react-native-community/datetimepicker';
+import * as DocumentPicker from 'expo-document-picker';
 import { Archive, Minus, Plus, X } from 'lucide-react-native';
 import { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
@@ -17,7 +18,7 @@ import { Text, TextInput } from '@/ui/text';
 import { gameWhen } from '@/workbench/gameStatus';
 import type { GateState, ProFeature } from '@/workbench/proGate';
 import {
-  countsToSave, defaultNextDate, MAX_PITCHES, overLimit, peopleIn, pitchersToCount, syncedMessage, type Counts,
+  countsToSave, defaultNextDate, importedMessage, MAX_PITCHES, overLimit, peopleIn, pitchersToCount, syncedMessage, type Counts,
 } from '@/workbench/season';
 import { useWorkbench } from '@/workbench/state';
 
@@ -320,15 +321,15 @@ const STEPS = [
   'Paste the link below.',
 ];
 
-export function CalendarForm({ onClose }: { onClose(): void }) {
-  const w = useWorkbench();
+/** `onDone` gets what to tell the coach; the page underneath shows it. */
+export function CalendarForm({ onDone, onClose }: { onDone(message: string): void; onClose(): void }) {
   const c = usePalette();
-  const { data, syncCalendar, unlinkCalendar } = useTeam();
+  const { data, syncCalendar, importCalendarFile, unlinkCalendar } = useTeam();
   const canSave = useCanSave();
   const stored = data?.calendar.url ?? null;
   const owner = !!data && canChangeSettings(data.access);
   const [url, setUrl] = useState(stored ?? '');
-  const [busy, setBusy] = useState<'sync' | 'unlink' | null>(null);
+  const [busy, setBusy] = useState<'sync' | 'file' | 'unlink' | null>(null);
   const [error, setError] = useState<string | null>(null);
   const typed = url.trim();
   const fresh = owner && typed !== '' && typed !== stored;
@@ -340,7 +341,26 @@ export function CalendarForm({ onClose }: { onClose(): void }) {
     const r = await (kind === 'sync' ? syncCalendar(fresh ? typed : undefined) : unlinkCalendar());
     setBusy(null);
     if (!r.ok) { setError(plainError(r.error) || "Couldn't reach the calendar. Try again."); return; }
-    w.showToast(kind === 'sync' ? syncedMessage(r) : 'Stopped syncing your calendar. Imported games stay.');
+    onDone(kind === 'sync' ? syncedMessage(r) : 'Stopped syncing your calendar. Imported games stay.');
+    onClose();
+  };
+
+  const pickFile = async () => {
+    if (!canSave()) return;
+    setError(null);
+    // Any type: phones often save an .ics file without its calendar type.
+    const picked = await DocumentPicker.getDocumentAsync({ type: '*/*', copyToCacheDirectory: true, multiple: false });
+    if (picked.canceled) return;
+    setBusy('file');
+    let r: Awaited<ReturnType<typeof importCalendarFile>>;
+    try {
+      r = await importCalendarFile(await (await fetch(picked.assets[0].uri)).text());
+    } catch {
+      r = { ok: false, error: "Couldn't read that file. Try downloading it again." };
+    }
+    setBusy(null);
+    if (!r.ok) { setError(plainError(r.error) || "Couldn't import the file. Try again."); return; }
+    onDone(importedMessage(r));
     onClose();
   };
 
@@ -363,6 +383,7 @@ export function CalendarForm({ onClose }: { onClose(): void }) {
         {!owner && 'Only the head coach can change the link. '}
         New games and reschedules update in place. Lineups you&apos;ve already planned aren&apos;t touched, and we check for changes each time you open the team.
       </Text>
+      <Button title={busy === 'file' ? 'Importing…' : 'Choose .ics file instead'} kind="secondary" disabled={!!busy} onPress={() => void pickFile()} />
       {stored && owner && <Button title={busy === 'unlink' ? 'Stopping…' : 'Stop syncing'} kind="secondary" disabled={!!busy} onPress={() => void run('unlink')} />}
     </Form>
   );
