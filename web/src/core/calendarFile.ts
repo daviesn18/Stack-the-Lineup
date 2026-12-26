@@ -1,5 +1,5 @@
 // A schedule from an .ics file (iOS ScheduleImportView's file picker). Read on
-// the phone with the same parser the schedule-sync function runs on a linked
+// the device with the same parser the schedule-sync function runs on a linked
 // calendar, so a file and a link give the same games.
 
 import { buildGames, parseICal } from '../../supabase/functions/_shared/ical';

@@ -5,14 +5,15 @@
 //
 // The Recap card is iOS's Game Recap ("How did we do?"), with Copy for texting it on.
 //
-// Save as template turns the game's rotation into a template (iOS GameLogDetailView);
-// iOS's "copy to the current game" isn't on the web yet.
+// Reuse (iOS GameLogDetailView): Copy to current game puts the game's batting
+// order and positions on the open lineup; Save as template keeps its rotation.
 
 import { useEffect, useState, type ReactNode } from 'react';
 
 import { buildRecap, issueSentence, pitchingSentence, recapSummary } from '@/core/gameRecap';
+import { completeBattingOrder } from '@/core/lineupOps';
 import { type FieldPosition, type GameLog } from '@/core/model';
-import { lineupFromGameLog, templateNameForLog } from '@/core/templates';
+import { copyGameLog, copyMessage, lineupFromGameLog, lineupHasContent, templateNameForLog } from '@/core/templates';
 import { canEdit } from '@/data/sharing';
 import { signal } from '@/data/analytics';
 import { useTeam } from '@/data/teamStore';
@@ -24,7 +25,7 @@ import { PitchCountList, type Pitcher } from './PitchCounts';
 import { countsToSave, overLimit, peopleIn, pitchersToCount, type Counts, type Person } from './season';
 import { PageHeader, PrimaryButton, SecondaryButton, SUB } from './Shell';
 import { useWorkbench } from './state';
-import { SaveTemplateDialog, useSaveGate } from './Templates';
+import { Confirm, SaveTemplateDialog, useSaveGate } from './Templates';
 import { badgeColor, C, tint } from './theme';
 import { card } from './ui';
 
@@ -36,7 +37,7 @@ function usePeople(log: GameLog) {
   return peopleIn(log, w.byId);
 }
 
-type Open = 'pitches' | 'notes' | 'delete' | 'template' | null;
+type Open = 'pitches' | 'notes' | 'delete' | 'template' | 'copy' | null;
 
 export function GameLogDetail({ log }: { log: GameLog }) {
   const w = useWorkbench();
@@ -44,10 +45,24 @@ export function GameLogDetail({ log }: { log: GameLog }) {
   const [open, setOpen] = useState<Open>(null);
   const saveGate = useSaveGate();
   const pitches = Object.entries(log.pitchCounts).filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1]);
+  const copy = () => {
+    // Leaves for the lineup, so the toast and its Undo show where the change is.
+    w.openGameLog(null);
+    w.goStep(2);
+    w.edit((l) => completeBattingOrder(copyGameLog(l, log, w.players, w.team.gameInningCount, w.positions), w.players),
+      `Copied the ${log.opponent || shortDate(log.gameDate)} lineup`, 10_000);
+    signal('history.lineup.applied', { inningsPlayed: log.inningsPlayed });
+  };
 
   return (
     <div style={{ flex: 1, display: 'flex', flexDirection: 'column', minWidth: 0, background: C.grouped }}>
       <PageHeader right={<>
+        {canEdit(w.access) && (
+          <SecondaryButton icon="doc.on.doc" onClick={() => (lineupHasContent(w.lineup) ? setOpen('copy') : copy())}
+            title="Use this batting order and these positions in the game you're building">
+            Copy to current game
+          </SecondaryButton>
+        )}
         {canEdit(w.access) && (
           <SecondaryButton icon="square.and.arrow.down" disabled={saveGate.state === 'pending'}
             onClick={() => (saveGate.open ? setOpen('template') : saveGate.ask())}
@@ -111,6 +126,11 @@ export function GameLogDetail({ log }: { log: GameLog }) {
 
       {open === 'pitches' && <PitchCountsDialog log={log} onClose={() => setOpen(null)} />}
       {open === 'notes' && <NotesDialog log={log} onClose={() => setOpen(null)} />}
+      {open === 'copy' && (
+        <Confirm title="Copy to current game?" action="Copy" onCancel={() => setOpen(null)} onConfirm={copy}>
+          {copyMessage(w.lineup, log, w.players)}
+        </Confirm>
+      )}
       {open === 'delete' && <DeleteDialog log={log} onClose={() => setOpen(null)} />}
       {open === 'template' && (
         <SaveTemplateDialog source={lineupFromGameLog(log, w.players, w.team.gameInningCount)} initialName={templateNameForLog(log)}

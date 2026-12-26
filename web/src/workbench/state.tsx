@@ -7,7 +7,7 @@ import {
   createContext, useCallback, useContext, useMemo, useRef, useState, type DragEvent, type ReactNode,
 } from 'react';
 
-import { runAutoFill, type AutoFillOutcome, type FillScope } from '@/core/autofillCoordinator';
+import { runAutoFill, scopeLabel, type AutoFillOutcome, type FillScope } from '@/core/autofillCoordinator';
 import { activeFieldPositions, activePlayers, openPositions } from '@/core/fairPlay';
 import { completeBattingOrder, displayPlayers, gridNames, moveBatter, place, unbench } from '@/core/lineupOps';
 import { POSITION_NAMES, type FieldPosition, type Lineup, type LineupTemplate, type Player } from '@/core/model';
@@ -25,7 +25,8 @@ export type HistView = 'players' | 'games' | 'team';
 
 export interface PickerState { inning: number; pos: FieldPosition; x: number; y: number }
 export interface MenuState { pid: string; inning: number; x: number; y: number }
-export interface ToastState { id: number; text: string; before: Lineup | null }
+/** `revision`: the lineupRevision its `before` belongs to. */
+export interface ToastState { id: number; text: string; before: Lineup | null; revision: number }
 type DragSource = { pid: string; from: 'cell' | 'order' };
 /** How a position was set, counted for analytics (see lineup.finalized). */
 export type AssignVia = 'drag' | 'picker' | 'menu' | 'key';
@@ -113,7 +114,7 @@ export interface Workbench extends TeamData {
 const Ctx = createContext<Workbench | null>(null);
 
 export function WorkbenchProvider({ children }: { children: ReactNode }) {
-  const { data, editLineup } = useTeam();
+  const { data, editLineup, lineupRevision } = useTeam();
   const { team, players, lineup, gameLogs } = data!;
 
   const [screen, setScreen] = useState<Screen>('home');
@@ -123,7 +124,7 @@ export function WorkbenchProvider({ children }: { children: ReactNode }) {
   const [gameLogId, setGameLogId] = useState<string | null>(null);
   const [prompt, setPrompt] = useState('');
   const [fillNotes, setFillNotes] = useState<AutoFillOutcome | null>(null);
-  const [inning, setInningRaw] = useState(0);
+  const [inningRaw, setInningRaw] = useState(0);
   const [picker, setPicker] = useState<PickerState | null>(null);
   const [menu, setMenu] = useState<MenuState | null>(null);
   const [playerModal, setPlayerModal] = useState<PlayerModal>(null);
@@ -132,13 +133,17 @@ export function WorkbenchProvider({ children }: { children: ReactNode }) {
   const [pendingLeave, setPendingLeave] = useState<(() => void) | null>(null);
   const [pendingOverride, setPendingOverride] = useState<{ message: string; run(): void } | null>(null);
   const settingsDirty = useRef(false);
-  const [toast, setToast] = useState<ToastState | null>(null);
+  const [lastToast, setToast] = useState<ToastState | null>(null);
+  // Undo would put back a lineup from before another device's change, so that change ends it.
+  const toast = lastToast?.before && lastToast.revision !== lineupRevision ? { ...lastToast, before: null } : lastToast;
   const [dropKey, setDropKey] = useState<string | null>(null);
   const [dragging, setDragging] = useState<DragSource | null>(null);
   const drag = useRef<DragSource | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const inningCount = lineup.innings.length;
+  // The game can get shorter on another device.
+  const inning = Math.min(inningRaw, inningCount - 1);
   const setInning = useCallback((i: number) => setInningRaw(Math.max(0, Math.min(inningCount - 1, i))), [inningCount]);
 
   const derived = useMemo(() => {
@@ -161,9 +166,9 @@ export function WorkbenchProvider({ children }: { children: ReactNode }) {
 
   const showToast = useCallback((text: string, before: Lineup | null = null, ms = 5000) => {
     if (toastTimer.current) clearTimeout(toastTimer.current);
-    setToast({ id: Date.now(), text, before });
+    setToast({ id: Date.now(), text, before, revision: lineupRevision });
     toastTimer.current = setTimeout(() => setToast(null), ms);
-  }, []);
+  }, [lineupRevision]);
 
   const edit = useCallback((fn: (l: Lineup) => Lineup, toastText?: string, ms?: number) => {
     const before = lineup;
@@ -202,7 +207,7 @@ export function WorkbenchProvider({ children }: { children: ReactNode }) {
     }
     signal('autofill.used', { mode: scope.kind === 'inning' ? 'inning' : 'range', filledCount: outcome.filledCount, unfilledCount: outcome.unfilledCount });
     if (outcome.filledCount === 0) {
-      showToast(outcome.unfilledCount ? 'No open spots could be filled' : 'Nothing to fill: every position is covered');
+      showToast(outcome.unfilledCount ? 'No open spots could be filled' : `Nothing to fill: every position is covered in ${scopeLabel(scope)}`);
       return;
     }
     // 10s, as on iOS: a whole-game fill is the edit most worth a second look.

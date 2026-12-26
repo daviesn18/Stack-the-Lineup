@@ -8,6 +8,7 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { AppState, Platform } from 'react-native';
 
+import { readCalendarFile } from '../core/calendarFile';
 import { activeFieldPositions } from '../core/fairPlay';
 import {
   addToBattingOrder, benchUnplaced, changedInnings, completeBattingOrder, dropPositions, removeAllPlayers, removePlayer, resizeInnings,
@@ -25,8 +26,8 @@ import { useAuth } from './auth';
 import { hasUnsaved, LineupSync, type SyncStatus } from './lineupSync';
 import { copiedTeams, readTeam, writeTeam } from './phoneCopy';
 import { RequestError } from './requestError';
-import { readCalendarFile } from '../core/calendarFile';
 import { readOpenLineup, rememberOpenLineup } from './openLineup';
+import { refreshInLine, sameData } from './refresh';
 import { canChangeSettings, canEdit, isOwner, ownerDisplayName, resolveAccess, type MemberRow, type TeamAccess } from './sharing';
 import { supabase } from './supabase';
 import { upperId } from './teams';
@@ -322,7 +323,7 @@ interface TeamStore {
    * newly pasted link (owner only); without it the stored link is used.
    */
   syncCalendar(url?: string): Promise<CalendarSyncResult>;
-  /** Adds the games in an .ics file to the schedule. The team's calendar link, if any, stays as it is. Android only so far. */
+  /** Adds the games in an .ics file to the schedule. The team's calendar link, if any, stays as it is. */
   importCalendarFile(text: string): Promise<CalendarSyncResult>;
   /** Stops syncing (owner only). Games already imported, and their lineups, stay. */
   unlinkCalendar(): Promise<CalendarSyncResult>;
@@ -341,6 +342,10 @@ interface TeamStore {
   sync: SyncStatus;
   /** Android: the coach's answer when another coach changed the same things meanwhile. */
   settleConflict(keep: 'mine' | 'theirs'): void;
+  /** Web: quietly shows changes made on other devices. Waits for saves, and never replaces an unsaved edit. */
+  refresh(): Promise<void>;
+  /** Goes up when a refresh brings in someone else's lineup, so an older Undo can't overwrite it. */
+  lineupRevision: number;
 }
 
 const SETTLED: SyncStatus = { offline: false, unsaved: false, behind: false, conflicts: null };
@@ -402,6 +407,9 @@ export function TeamProvider({ teamId, demo, children }: { teamId: string; demo?
   // Android only; the web saves through `queue` below.
   const phone = useRef<LineupSync<TeamData> | null>(null);
   const [sync, setSync] = useState<SyncStatus>(SETTLED);
+  const unsaved = useRef(0);
+  const refreshing = useRef<Promise<void> | null>(null);
+  const [lineupRevision, setLineupRevision] = useState(0);
 
   const set = (next: TeamData) => {
     if (next.archivedNotice) setNotice(next.archivedNotice);
@@ -461,12 +469,34 @@ export function TeamProvider({ teamId, demo, children }: { teamId: string; demo?
     if (demo) return undefined;
     setPending((n) => n + 1);
     if (phone.current) return phone.current.op(work).finally(() => setPending((n) => n - 1));
+    unsaved.current += 1;
     queue.current = queue.current.then(work).catch(async (e: Error) => {
       setSaveError(`${e.message}. Your last change wasn't saved; the lineup has been reloaded.`);
       await reload();
-    }).finally(() => setPending((n) => n - 1));
+    }).finally(() => { unsaved.current -= 1; setPending((n) => n - 1); });
     return queue.current;
   }, [reload, demo]);
+
+  const refresh = useCallback(() => {
+    // Android catches up through its own sync (LineupSync.wake), which knows about changes still on the phone.
+    if (demo || phone.current) return Promise.resolve();
+    refreshing.current ??= refreshInLine<TeamData>({
+      inLine: (work) => { queue.current = queue.current.then(work); return queue.current; },
+      current: () => current.current,
+      unsaved: () => unsaved.current > 0,
+      load: (now) => {
+        // Another tab may have opened a different game since; this one stays on its own.
+        rememberOpenLineup(teamId, { lineupId: now.lineup.id, gameId: now.currentGameId ?? null });
+        return loadTeam(teamId);
+      },
+      show: (next, before) => {
+        if (sameData(next, before)) return;
+        if (!sameData(next.lineup, before.lineup)) setLineupRevision((n) => n + 1);
+        set(next);
+      },
+    }).finally(() => { refreshing.current = null; });
+    return refreshing.current;
+  }, [teamId, demo]);
 
   /**
    * Merge 4: refuses a change this coach's role doesn't allow, with a note
@@ -742,7 +772,8 @@ export function TeamProvider({ teamId, demo, children }: { teamId: string; demo?
     await (phone.current?.idle() ?? queue.current);
     // The same merge a linked calendar goes through; with no link, the team's stays.
     const { data: result, error } = await supabase.rpc('merge_scheduled_games', { p_team_id: now.team.id, p_url: null, p_games: file.games });
-    if (error) return { ok: false, error: error.message };
+    // Android turns a connection error into its own words (plainError).
+    if (error) return { ok: false, error: Platform.OS === 'android' ? error.message : "Couldn't save the schedule. Try again." };
     await reload();
     signal('schedule.import.completed', { count: file.games.length, added: result.added, updated: result.updated, source: 'file' });
     return { ok: true, added: result.added, updated: result.updated };
@@ -829,7 +860,7 @@ export function TeamProvider({ teamId, demo, children }: { teamId: string; demo?
     notice, dismissNotice: () => setNotice(null),
     editLineup, addPlayer, updatePlayer, deletePlayer, clearRoster, updateTeam, startNewGame, updateGameLog, deleteGameLog, openScheduledGame,
     syncCalendar, importCalendarFile, unlinkCalendar, saveTemplate, deleteTemplate, setDefaultTemplate, reload,
-    sync, settleConflict: (keep) => phone.current?.settle(keep),
+    sync, settleConflict: (keep) => phone.current?.settle(keep), refresh, lineupRevision,
   };
   return <Ctx.Provider value={store}>{children}</Ctx.Provider>;
 }

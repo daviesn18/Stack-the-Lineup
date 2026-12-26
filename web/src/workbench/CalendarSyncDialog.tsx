@@ -1,15 +1,15 @@
 // Sync calendar: link a team's GameChanger calendar, pull it again, or stop
-// syncing (iOS ScheduleImportView). The fetch and merge happen server-side in
+// syncing, or add the games from an .ics file (iOS ScheduleImportView). The fetch and merge happen server-side in
 // the schedule-sync Edge Function; see data/teamStore syncCalendar.
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 
 import { canChangeSettings } from '@/data/sharing';
 import { useTeam } from '@/data/teamStore';
 
 import { Dialog, Group } from './controls';
 import { plural } from './gameStatus';
-import { syncedMessage } from './season';
+import { importedMessage, syncedMessage } from './season';
 import { PrimaryButton, SecondaryButton, SUB } from './Shell';
 import { useWorkbench } from './state';
 import { C } from './theme';
@@ -23,11 +23,12 @@ const STEPS = [
 
 export function CalendarSyncDialog({ onClose }: { onClose(): void }) {
   const w = useWorkbench();
-  const { data, syncCalendar, unlinkCalendar } = useTeam();
+  const { data, syncCalendar, importCalendarFile, unlinkCalendar } = useTeam();
   const stored = data?.calendar.url ?? null;
   const owner = !!data && canChangeSettings(data.access);
   const [url, setUrl] = useState(stored ?? '');
-  const [busy, setBusy] = useState<'sync' | 'unlink' | null>(null);
+  const [busy, setBusy] = useState<'sync' | 'file' | 'unlink' | null>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
   const [error, setError] = useState<string | null>(null);
 
   const typed = url.trim();
@@ -42,6 +43,22 @@ export function CalendarSyncDialog({ onClose }: { onClose(): void }) {
     setBusy(null);
     if (!r.ok) { if (r.error) setError(r.error); return; }
     w.showToast(syncedMessage(r));
+    onClose();
+  };
+
+  const importFile = async (file?: File) => {
+    if (!file || busy) return;
+    setBusy('file');
+    setError(null);
+    let r: Awaited<ReturnType<typeof importCalendarFile>>;
+    try {
+      r = await importCalendarFile(await file.text());
+    } catch {
+      r = { ok: false, error: "Couldn't read that file. Try downloading it again." };
+    }
+    setBusy(null);
+    if (!r.ok) { if (r.error) setError(r.error); return; }
+    w.showToast(importedMessage(r));
     onClose();
   };
 
@@ -86,6 +103,12 @@ export function CalendarSyncDialog({ onClose }: { onClose(): void }) {
               style={{ width: '100%', boxSizing: 'border-box' }} />
           </div>
         </Group>
+        <input ref={fileInput} type="file" accept=".ics,text/calendar" aria-label="Calendar file" hidden
+          onChange={(e) => { void importFile(e.target.files?.[0]); e.target.value = ''; }} />
+        <button type="button" className="h-link" disabled={!!busy} onClick={() => fileInput.current?.click()}
+          style={{ alignSelf: 'flex-start', fontSize: 14, color: C.blue }}>
+          {busy === 'file' ? 'Importing…' : 'Choose .ics file instead'}
+        </button>
         <div style={{ fontSize: 13, color: SUB, lineHeight: '18px' }}>
           {!owner && <>Only the head coach can change the link. </>}
           New games and reschedules update in place. Lineups you&apos;ve already planned aren&apos;t touched, and we check

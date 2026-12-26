@@ -22,6 +22,15 @@ struct FairPlayRulesView: View {
     // Local working copy — only written back on Save
     @State private var config: FairPlayConfig = FairPlayConfig()
 
+    /// The team's game length: no minimum or threshold can be longer.
+    private var gameInnings: Int {
+        store.teams.first(where: { $0.id == teamID })?.gameInningCount ?? 9
+    }
+
+    private var defaults: FairPlayConfig {
+        FairPlayConfig().limited(toInnings: gameInnings)
+    }
+
     /// True when every rule is in its disabled/off state.
     private var allRulesOff: Bool {
         !config.noPitcher
@@ -62,7 +71,7 @@ struct FairPlayRulesView: View {
             }
             .onAppear {
                 if let team = store.teams.first(where: { $0.id == teamID }) {
-                    config = team.fairPlayConfig
+                    config = team.fairPlayConfig.limited(toInnings: team.gameInningCount)
                 }
             }
         }
@@ -76,7 +85,7 @@ struct FairPlayRulesView: View {
                 get: { !allRulesOff },
                 set: { enabled in
                     if enabled {
-                        config = FairPlayConfig()
+                        config = defaults
                     } else {
                         config = FairPlayConfig(
                             noPitcher: false,
@@ -141,25 +150,25 @@ struct FairPlayRulesView: View {
             InningMinimumRow(
                 label: "Min. Innings Fielding",
                 value: $config.minimumFieldingInnings,
-                range: 0...9,
+                range: 0...gameInnings,
                 zeroLabel: "Off"
             )
             InningMinimumRow(
                 label: "Min. Infield Innings",
                 value: $config.minimumInfieldInnings,
-                range: 0...9,
+                range: 0...gameInnings,
                 zeroLabel: "Off"
             )
             InningMinimumRow(
                 label: "Min. Outfield Innings",
                 value: $config.minimumOutfieldInnings,
-                range: 0...9,
+                range: 0...gameInnings,
                 zeroLabel: "Off"
             )
         } header: {
             Text("Fielding Minimums")
         } footer: {
-            Text("Set to Off to disable a minimum.")
+            Text("Set to Off to disable a minimum. Minimums can't be longer than your \(gameInnings)-inning game.")
         }
     }
 
@@ -168,13 +177,13 @@ struct FairPlayRulesView: View {
             InningMinimumRow(
                 label: "Catcher to Pitcher",
                 value: $config.catcherToPitcherThreshold,
-                range: 0...9,
+                range: 0...gameInnings,
                 zeroLabel: "Off"
             )
             InningMinimumRow(
                 label: "Pitcher to Catcher",
                 value: $config.pitcherToCatcherThreshold,
-                range: 0...9,
+                range: 0...gameInnings,
                 zeroLabel: "Off"
             )
         } header: {
@@ -197,7 +206,7 @@ struct FairPlayRulesView: View {
     private var resetSection: some View {
         Section {
             Button(role: .destructive) {
-                withAnimation { config = FairPlayConfig() }
+                withAnimation { config = defaults }
             } label: {
                 HStack {
                     Spacer()
@@ -206,7 +215,7 @@ struct FairPlayRulesView: View {
                 }
             }
         } footer: {
-            Text("Defaults: No Back-to-Back Bench on, 4 innings fielded minimum, 1 infield and 1 outfield minimum, all other rules off.")
+            Text("Defaults: No Back-to-Back Bench on, \(Plural.innings(defaults.minimumFieldingInnings)) fielded minimum, 1 infield and 1 outfield minimum, all other rules off.")
         }
     }
 
