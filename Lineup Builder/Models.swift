@@ -333,6 +333,19 @@ nonisolated struct FairPlayConfig: Codable, Sendable {
             || catcherToPitcherThreshold > 0 || pitcherToCatcherThreshold > 0
     }
 
+    /// The same rules with every minimum and threshold kept within the game: a
+    /// minimum longer than the game can't be met. Same as clampToGame in
+    /// web/src/workbench/teamSettings.ts.
+    func limited(toInnings innings: Int) -> FairPlayConfig {
+        var c = self
+        c.minimumFieldingInnings = min(minimumFieldingInnings, innings)
+        c.minimumInfieldInnings = min(minimumInfieldInnings, innings)
+        c.minimumOutfieldInnings = min(minimumOutfieldInnings, innings)
+        c.catcherToPitcherThreshold = min(catcherToPitcherThreshold, innings)
+        c.pitcherToCatcherThreshold = min(pitcherToCatcherThreshold, innings)
+        return c
+    }
+
     // Safe decode: any missing key falls back to its default so adding
     // new fields in future versions never breaks existing saved configs.
     init(
@@ -2633,8 +2646,10 @@ class LineupStore: ObservableObject {
 
     /// Updates the fair play config for a specific team. Scoped to teamID so
     /// FairPlayRulesView can write to a team other than activeTeam if needed.
-    func updateFairPlayConfig(_ config: FairPlayConfig, for teamID: UUID) {
+    /// Minimums are kept within the team's game length.
+    func updateFairPlayConfig(_ newConfig: FairPlayConfig, for teamID: UUID) {
         guard let idx = teams.firstIndex(where: { $0.id == teamID }) else { return }
+        let config = newConfig.limited(toInnings: teams[idx].gameInningCount)
         teams[idx].fairPlayConfig = config
         Analytics.signal("fairplay.config.updated", parameters: [
             "noPitcher": "\(config.noPitcher)",
@@ -2700,6 +2715,7 @@ class LineupStore: ObservableObject {
         guard clamped != teams[idx].gameInningCount else { return false }
 
         teams[idx].gameInningCount = clamped
+        teams[idx].fairPlayConfig = teams[idx].fairPlayConfig.limited(toInnings: clamped)
 
         let currentInnings = teams[idx].lineup.innings.count
         if clamped < currentInnings {

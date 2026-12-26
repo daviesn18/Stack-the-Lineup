@@ -146,6 +146,46 @@ final class LineupStoreTests: XCTestCase {
         XCTAssertEqual(store.gameInningCount, 9)
     }
 
+    // MARK: - Fielding minimums stay within the game
+
+    func testShorteningTheGameLowersMinimumsToFit() {
+        let id = store.activeTeamID!
+        store.updateGameInningCount(6, for: id)
+        var config = FairPlayConfig()
+        config.minimumFieldingInnings = 6
+        config.catcherToPitcherThreshold = 5
+        store.updateFairPlayConfig(config, for: id)
+
+        store.updateGameInningCount(4, for: id)
+
+        XCTAssertEqual(store.fairPlayConfig.minimumFieldingInnings, 4)
+        XCTAssertEqual(store.fairPlayConfig.catcherToPitcherThreshold, 4)
+        XCTAssertEqual(store.fairPlayConfig.minimumInfieldInnings, 1, "a minimum that already fits is left alone")
+
+        store.updateGameInningCount(7, for: id)
+        XCTAssertEqual(store.fairPlayConfig.minimumFieldingInnings, 4, "a longer game doesn't raise it")
+    }
+
+    func testSavingAMinimumLongerThanTheGameLowersIt() {
+        let id = store.activeTeamID!
+        store.updateGameInningCount(5, for: id)
+        var config = FairPlayConfig()
+        config.minimumFieldingInnings = 9
+        config.minimumOutfieldInnings = 6
+        config.pitcherToCatcherThreshold = 8
+
+        store.updateFairPlayConfig(config, for: id)
+
+        XCTAssertEqual(store.fairPlayConfig.minimumFieldingInnings, 5)
+        XCTAssertEqual(store.fairPlayConfig.minimumOutfieldInnings, 5)
+        XCTAssertEqual(store.fairPlayConfig.pitcherToCatcherThreshold, 5)
+    }
+
+    func testNewTeamWithAShortGameStartsWithinIt() {
+        store.addTeam(name: "Short", gameInningCount: 3)
+        XCTAssertEqual(store.fairPlayConfig.minimumFieldingInnings, 3)
+    }
+
     // MARK: - updateTeamDetails
     //
     // Edit Team used to mutate teams[idx] by hand, call updateGameInningCount

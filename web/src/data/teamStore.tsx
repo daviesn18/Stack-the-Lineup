@@ -6,6 +6,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 
+import { readCalendarFile } from '../core/calendarFile';
 import { activeFieldPositions } from '../core/fairPlay';
 import {
   addToBattingOrder, benchUnplaced, changedInnings, completeBattingOrder, dropPositions, removePlayer, resizeInnings,
@@ -314,6 +315,8 @@ interface TeamStore {
    * newly pasted link (owner only); without it the stored link is used.
    */
   syncCalendar(url?: string): Promise<CalendarSyncResult>;
+  /** Adds the games in an .ics file to the schedule. The team's calendar link, if any, stays as it is. */
+  importCalendarFile(text: string): Promise<CalendarSyncResult>;
   /** Stops syncing (owner only). Games already imported, and their lineups, stay. */
   unlinkCalendar(): Promise<CalendarSyncResult>;
   /**
@@ -650,6 +653,24 @@ export function TeamProvider({ teamId, demo, children }: { teamId: string; demo?
     return { ok: true, added: result.added, updated: result.updated };
   }, [demo, blocked, reload]);
 
+  const importCalendarFile = useCallback(async (text: string): Promise<CalendarSyncResult> => {
+    const now = current.current;
+    if (!now || demo) return { ok: false, error: 'Schedule import is off in this preview.' };
+    if (blocked(now, 'edit')) return { ok: false, error: '' };
+    const file = readCalendarFile(text, Intl.DateTimeFormat().resolvedOptions().timeZone);
+    if (!file.ok) {
+      signal('schedule.import.failed', { reason: file.reason, source: 'file' });
+      return { ok: false, error: file.error };
+    }
+    await queue.current;
+    // The same merge a linked calendar goes through; with no link, the team's stays.
+    const { data: result, error } = await supabase.rpc('merge_scheduled_games', { p_team_id: now.team.id, p_url: null, p_games: file.games });
+    if (error) return { ok: false, error: "Couldn't save the schedule. Try again." };
+    await reload();
+    signal('schedule.import.completed', { count: file.games.length, added: result.added, updated: result.updated, source: 'file' });
+    return { ok: true, added: result.added, updated: result.updated };
+  }, [demo, blocked, reload]);
+
   const unlinkCalendar = useCallback(async (): Promise<CalendarSyncResult> => {
     const now = current.current;
     if (!now || demo || blocked(now, 'settings')) return { ok: false, error: '' };
@@ -730,7 +751,7 @@ export function TeamProvider({ teamId, demo, children }: { teamId: string; demo?
     data, loadError, saveError, saving: pending > 0, dismissSaveError: () => setSaveError(null),
     notice, dismissNotice: () => setNotice(null),
     editLineup, addPlayer, updatePlayer, deletePlayer, updateTeam, startNewGame, updateGameLog, deleteGameLog, openScheduledGame,
-    syncCalendar, unlinkCalendar, saveTemplate, deleteTemplate, setDefaultTemplate, reload,
+    syncCalendar, importCalendarFile, unlinkCalendar, saveTemplate, deleteTemplate, setDefaultTemplate, reload,
     refresh, lineupRevision,
   };
   return <Ctx.Provider value={store}>{children}</Ctx.Provider>;
