@@ -288,6 +288,103 @@ final class AutoFillEngineTests: XCTestCase {
                       "Multi-inning message should reference specific inning numbers")
     }
 
+    // MARK: - Swap Pass
+    //
+    // A spot nobody still waiting may play is covered by moving a fielder this
+    // fill placed. Fills shuffle, so each case runs many times. Mirrored by
+    // web/src/core/__tests__/autofillSwap.test.ts.
+
+    /// Ten players. Only the first may pitch, and they'd rather play short.
+    private func oneArmRoster() -> (players: [Player], preferences: [UUID: [FieldPosition: PositionPreferenceTier]]) {
+        let players = (0..<10).map { makePlayer("P\($0)") }
+        var preferences: [UUID: [FieldPosition: PositionPreferenceTier]] = [:]
+        for player in players { preferences[player.id] = [.pitcher: .never] }
+        preferences[players[0].id] = [.shortstop: .strength, .pitcher: .capable]
+        return (players, preferences)
+    }
+
+    func testSwapMovesOnlyPitcherToTheMoundEveryInning() {
+        let (players, preferences) = oneArmRoster()
+        for _ in 0..<200 {
+            let fill = AutoFillEngine.fillGame(in: makeLineup(innings: 3), players: players, preferences: preferences)
+            XCTAssertFalse(fill.hasUnfilledSlots)
+            for inning in 0..<3 {
+                XCTAssertEqual(position(for: players[0], inning: inning, in: fill.lineup), .pitcher)
+            }
+        }
+    }
+
+    func testSwapCoversPositionsOtherThanPitcher() {
+        let players = (0..<10).map { makePlayer("P\($0)") }
+        var preferences: [UUID: [FieldPosition: PositionPreferenceTier]] = [:]
+        for player in players { preferences[player.id] = [.catcher: .never] }
+        preferences[players[0].id] = [.shortstop: .strength, .catcher: .capable]
+        for _ in 0..<200 {
+            let fill = AutoFillEngine.fillInning(0, in: makeLineup(), players: players, preferences: preferences)
+            XCTAssertFalse(fill.hasUnfilledSlots)
+            XCTAssertEqual(position(for: players[0], inning: 0, in: fill.lineup), .catcher)
+        }
+    }
+
+    func testSwapLeavesCoachSetPlayerAloneAndExplainsTheGap() {
+        let (players, preferences) = oneArmRoster()
+        var lineup = makeLineup()
+        lineup.innings[0].assign(player: players[0], position: .shortstop)
+        for _ in 0..<200 {
+            let fill = AutoFillEngine.fillInning(0, in: lineup, players: players, preferences: preferences)
+            XCTAssertEqual(position(for: players[0], inning: 0, in: fill.lineup), .shortstop)
+            XCTAssertEqual(fill.unfilledSlots.map(\.position), [.pitcher])
+            XCTAssertEqual(fill.unfilledSlots.first?.reason, .playersNeededElsewhere)
+            let message = fill.incompleteMessage(multiInning: false) ?? ""
+            XCTAssertTrue(message.contains("needed at other positions"), message)
+            XCTAssertFalse(message.contains("Not enough active players"), message)
+        }
+    }
+
+    func testSwapHonorsAssignAndBenchInstructions() {
+        let (players, preferences) = oneArmRoster()
+        for (target, expected) in [(AutoFillConstraintTarget.position(.shortstop), FieldPosition.shortstop), (.bench, .bench)] {
+            let constraints = AutoFillConstraintSet(playerConstraints: [
+                AutoFillPlayerConstraint(playerID: players[0].id, target: target, inningRange: 0...0, intent: .assign)
+            ])
+            for _ in 0..<200 {
+                let fill = AutoFillEngine.fillInning(
+                    0, in: makeLineup(), players: players, preferences: preferences, constraints: constraints)
+                XCTAssertEqual(position(for: players[0], inning: 0, in: fill.lineup), expected)
+                XCTAssertEqual(fill.unfilledSlots.map(\.position), [.pitcher])
+            }
+        }
+    }
+
+    func testTenPlayerGameFillsEverySpotWithoutBreakingARule() {
+        let players = (0..<10).map { makePlayer("P\($0)") }
+        let tiers: [[FieldPosition: PositionPreferenceTier]] = [
+            [.pitcher: .strength, .secondBase: .capable, .catcher: .never], [.thirdBase: .strength, .shortstop: .strength],
+            [.catcher: .strength, .rightField: .never, .pitcher: .emergency],
+            [.leftField: .strength, .catcher: .never, .pitcher: .never],
+            [.firstBase: .strength, .pitcher: .capable], [.secondBase: .strength], [.centerField: .strength],
+            [.pitcher: .strength, .shortstop: .capable], [.thirdBase: .strength], [.rightField: .strength],
+        ]
+        let preferences = Dictionary(uniqueKeysWithValues: zip(players.map(\.id), tiers))
+        for _ in 0..<200 {
+            let fill = AutoFillEngine.fillGame(in: makeLineup(innings: 7), players: players, preferences: preferences)
+            XCTAssertFalse(fill.hasUnfilledSlots)
+            for inning in fill.lineup.innings {
+                let field = inning.assignments.values.filter { !$0.isNonFielding }
+                XCTAssertEqual(field.count, 9)
+                XCTAssertEqual(Set(field).count, 9, "No position may be held twice")
+            }
+            for player in players {
+                let row = (0..<7).compactMap { position(for: player, inning: $0, in: fill.lineup) }
+                XCTAssertFalse(row.contains { preferences[player.id]?[$0] == .never })
+                XCTAssertFalse(zip(row, row.dropFirst()).contains { $0 == .bench && $1 == .bench })
+                if let first = row.firstIndex(of: .pitcher), let last = row.lastIndex(of: .pitcher) {
+                    XCTAssertTrue(row[first...last].allSatisfy { $0 == .pitcher || $0 == .bench }, "No mound re-entry")
+                }
+            }
+        }
+    }
+
     // MARK: - Bench Pairing (patternRules.benchInConsecutivePairs)
     //
     // The rule a coach asked for that nothing in the app could express: once a

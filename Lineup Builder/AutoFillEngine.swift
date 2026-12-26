@@ -28,6 +28,10 @@ nonisolated enum AutoFillUnfilledReason {
     /// Auto-Fill instruction: the only players left who could pitch were told
     /// to stay off Pitcher (directly, or by being kept out of the infield).
     case avoidInstructions
+    /// There are enough players, and someone could play this position, but
+    /// they're needed elsewhere: no single move covers every spot without
+    /// breaking a Never preference, a pitcher rule, or an instruction.
+    case playersNeededElsewhere
 }
 
 /// A field position that auto-fill could not assign in a given inning.
@@ -98,6 +102,11 @@ nonisolated struct AutoFillResult {
         let rosterSlots = unfilledSlots.filter { $0.reason == .rosterTooSmall }
         if !rosterSlots.isEmpty {
             parts.append("\(label(for: rosterSlots)) could not be filled. Not enough active players to cover every field position. Mark additional players as active on the Lineup tab, or assign these slots manually.")
+        }
+
+        let elsewhereSlots = unfilledSlots.filter { $0.reason == .playersNeededElsewhere }
+        if !elsewhereSlots.isEmpty {
+            parts.append("\(label(for: elsewhereSlots)) could not be filled. The players who could play there are needed at other positions. Assign manually, or update position preferences on the Players tab.")
         }
 
         let reentrySlots = unfilledSlots.filter { $0.reason == .pitcherReentry }
@@ -265,6 +274,9 @@ nonisolated struct AutoFillResult {
 //   The pitcher force-fill pass respects this constraint as well — if all
 //   eligible pitchers are at capacity, the slot is reported as unfilled with
 //   reason .pitchCapacityLimited.
+//
+//   If a spot is still open after that, one player already placed by this fill
+//   may move to it so a waiting player can take theirs (see "Swap Pass").
 //
 //   Rest days are a HARD rule: a player whose PitchEligibilityEngine status
 //   blocks assignment (owes rest days, weekly cap exhausted, or no league age)
@@ -463,6 +475,11 @@ enum AutoFillEngine {
             .shuffled()
 
         var filled = 0
+
+        // Kept for the unfilled classifier, before this fill changes anything.
+        let coachBenchedPlayerIDs = Set(active.filter {
+            lineup.innings[inningIndex].position(for: $0) == .bench
+        }.map(\.id))
 
         // MARK: - Stat Helpers
 
@@ -926,6 +943,15 @@ enum AutoFillEngine {
             fieldQueue = standardFieldOrder(fieldEligible)
         }
 
+        // Players this fill placed by its own choice, so the swap pass below may
+        // move them. Never a coach-set cell, an .assign instruction, or a spot
+        // the coach asked for via .prioritize.
+        var movablePlayerIDs: Set<UUID> = []
+
+        func markMovable(_ player: Player, at position: FieldPosition) {
+            if prioritizedPosition(for: player) != position { movablePlayerIDs.insert(player.id) }
+        }
+
         for player in fieldQueue {
             guard !openPositions.isEmpty else { break }
 
@@ -943,6 +969,7 @@ enum AutoFillEngine {
                     // No open infield slots left at all — not a Never issue
                 } else if let pos = resolvePosition(for: player, from: infieldCandidates) {
                     lineup.innings[inningIndex].assign(player: player, position: pos)
+                    markMovable(player, at: pos)
                     openPositions.removeAll { $0 == pos }
                     unassigned.removeAll { $0.id == player.id }
                     filled += 1
@@ -960,6 +987,7 @@ enum AutoFillEngine {
                     // No open outfield slots left at all
                 } else if let pos = resolvePosition(for: player, from: outfieldCandidates) {
                     lineup.innings[inningIndex].assign(player: player, position: pos)
+                    markMovable(player, at: pos)
                     openPositions.removeAll { $0 == pos }
                     unassigned.removeAll { $0.id == player.id }
                     filled += 1
@@ -981,6 +1009,7 @@ enum AutoFillEngine {
 
                 if let pos = resolvePosition(for: player, from: fallbackCandidates) {
                     lineup.innings[inningIndex].assign(player: player, position: pos)
+                    markMovable(player, at: pos)
                     openPositions.removeAll { $0 == pos }
                     unassigned.removeAll { $0.id == player.id }
                     filled += 1
@@ -1052,6 +1081,110 @@ enum AutoFillEngine {
             }
         }
 
+        // MARK: - Swap Pass
+        //
+        // The field queue places players one at a time and never looks back, so
+        // the last open spot can be one nobody still waiting may play (usually
+        // pitcher: they've left the mound) while someone who could is already
+        // in the field. Move that fielder over and give a waiting player the
+        // spot they leave.
+
+        /// Runs a pitcher check as if a movable player had no spot yet: this
+        /// fill's own placement this inning isn't a mound exit.
+        func ifUnplaced(_ player: Player, _ check: (Player) -> Bool) -> Bool {
+            guard movablePlayerIDs.contains(player.id),
+                  let pos = lineup.innings[inningIndex].position(for: player) else { return check(player) }
+            lineup.innings[inningIndex].removeAssignment(for: player)
+            let passes = check(player)
+            lineup.innings[inningIndex].assign(player: player, position: pos)
+            return passes
+        }
+
+        func couldPitch(_ player: Player) -> Bool { ifUnplaced(player, isPitcherEligible) }
+
+        func canTake(_ player: Player, _ position: FieldPosition) -> Bool {
+            (preferences[player.id] ?? [:])[position] != .never
+                && !avoidedPositions(for: player).contains(position)
+                && (position != .pitcher || couldPitch(player))
+        }
+
+        /// Same order as preferredPosition.
+        func preferenceRank(_ player: Player, _ position: FieldPosition) -> Int {
+            switch (preferences[player.id] ?? [:])[position] {
+            case .strength: return 0
+            case .capable: return 1
+            case nil: return 2
+            case .emergency, .never: return 3
+            }
+        }
+
+        /// Zones (infield, outfield) the player would still be missing with
+        /// `position` this inning.
+        func missingZones(_ player: Player, _ position: FieldPosition) -> Int {
+            let others = lineup.innings.indices.filter { $0 != inningIndex }
+                .compactMap { lineup.innings[$0].position(for: player) }
+            let all = others + [position]
+            return (all.contains { $0.isInfield } ? 0 : 1) + (all.contains { $0.isOutfield } ? 0 : 1)
+        }
+
+        func repeats(_ player: Player, _ position: FieldPosition) -> Int {
+            config.noRepeatPositions && positionsAlreadyPlayedThisGame(player).contains(position) ? 1 : 0
+        }
+
+        /// Covers one open spot if a single move can. Returns false if not.
+        func cover(_ hole: FieldPosition) -> Bool {
+            typealias Move = (player: Player, position: FieldPosition)
+            let waiting = active.filter {
+                lineup.innings[inningIndex].position(for: $0) == nil && !forcedBenchPlayerIDs.contains($0.id)
+            }.shuffled()
+            let movers = active.filter { movablePlayerIDs.contains($0.id) && canTake($0, hole) }.shuffled()
+
+            var best: (cost: [Int], moves: [Move])?
+            // nil mover: the waiting player takes the open spot directly.
+            for mover in [nil] + movers.map(Optional.some) {
+                let subPosition = mover.flatMap { lineup.innings[inningIndex].position(for: $0) } ?? hole
+                for sub in waiting where canTake(sub, subPosition) {
+                    let moves: [Move] = (mover.map { [($0, hole)] } ?? []) + [(sub, subPosition)]
+                    let pitcher = moves.first { $0.position == .pitcher }?.player
+                    // Lowest wins, first difference decides: whoever is most due
+                    // off the bench, then zone needs, repeats, mound innings,
+                    // preferences.
+                    let cost = [
+                        config.equalBenchTime ? -benchInningsSoFar(sub) : 0,
+                        config.noConsecutiveBench && benchedLastInning(sub) ? 0 : 1,
+                        moves.reduce(0) { $0 + missingZones($1.player, $1.position) },
+                        moves.reduce(0) { $0 + repeats($1.player, $1.position) },
+                        pitcher.map(pitcherInningsSoFar) ?? 0,
+                        moves.reduce(0) { $0 + preferenceRank($1.player, $1.position) },
+                    ]
+                    if best.map({ cost.lexicographicallyPrecedes($0.cost) }) ?? true {
+                        best = (cost, moves)
+                    }
+                }
+            }
+
+            guard let best else { return false }
+            for move in best.moves {
+                lineup.innings[inningIndex].assign(player: move.player, position: move.position)
+                movablePlayerIDs.insert(move.player.id)
+            }
+            openPositions.removeAll { $0 == hole }
+            filled += 1
+            if let pitcher = best.moves.first(where: { $0.position == .pitcher })?.player,
+               !constraints.isEmpty, pitcherInningsSoFar(pitcher) > maxPitcherInningsSoftCap {
+                constraintOverrides.append(AutoFillConstraintOverride(
+                    inningIndex: inningIndex, playerID: pitcher.id, target: .position(.pitcher),
+                    reason: .pitcherSoftCapBypassedByFallback
+                ))
+            }
+            return true
+        }
+
+        // Pitcher first, as the hardest to cover. One move can make another
+        // possible, so go until none helps.
+        while (openPositions.filter { $0 == .pitcher } + openPositions.filter { $0 != .pitcher })
+            .contains(where: { cover($0) }) {}
+
         // MARK: - Bench Assignment Queue
 
         let stillUnassigned = active.filter {
@@ -1093,6 +1226,14 @@ enum AutoFillEngine {
         // Classify each with the most specific reason available so the caller
         // can surface a useful explanation to the coach.
 
+        // Fewer fielders than spots, or enough of them but no legal way to line
+        // them up?
+        let availableFielders = active.filter {
+            !forcedBenchPlayerIDs.contains($0.id) && !coachBenchedPlayerIDs.contains($0.id)
+        }.count
+        let uncovered: AutoFillUnfilledReason =
+            availableFielders < validFieldPositions.count ? .rosterTooSmall : .playersNeededElsewhere
+
         var unfilledSlots: [AutoFillUnfilledSlot] = []
         for pos in openPositions {
             let reason: AutoFillUnfilledReason
@@ -1102,14 +1243,14 @@ enum AutoFillEngine {
                 }
                 // Check who passes the hard rules (re-entry + Never) vs full
                 // eligibility (hard rules + capacity) to isolate the cause.
-                let anyBaseEligible = active.contains { isPitcherBaseEligible($0) }
-                let anyFullyEligible = active.contains { isPitcherEligible($0) }
+                let anyBaseEligible = active.contains { ifUnplaced($0, isPitcherBaseEligible) }
+                let anyFullyEligible = active.contains { couldPitch($0) }
 
                 if allNeverPitcher {
                     reason = .neverPreferences
-                } else if active.contains(where: { isPitcherEligible($0) }) &&
+                } else if anyFullyEligible &&
                             active.allSatisfy({
-                                !isPitcherEligible($0) || avoidedPositions(for: $0).contains(.pitcher)
+                                !couldPitch($0) || avoidedPositions(for: $0).contains(.pitcher)
                             }) {
                     // Everyone who could have pitched was told to stay off
                     // the mound (directly or via an infield avoid). Name the
@@ -1129,14 +1270,14 @@ enum AutoFillEngine {
                     // Everyone either triggered re-entry or has no pitcher eligibility.
                     reason = .pitcherReentry
                 } else {
-                    // Eligible pitchers exist but were all assigned elsewhere.
-                    reason = .rosterTooSmall
+                    // Eligible pitchers exist, but no single move frees one up.
+                    reason = uncovered
                 }
             } else {
                 let anyCanPlay = active.contains {
                     (preferences[$0.id] ?? [:])[pos] != .never
                 }
-                reason = anyCanPlay ? .rosterTooSmall : .neverPreferences
+                reason = anyCanPlay ? uncovered : .neverPreferences
             }
             unfilledSlots.append(AutoFillUnfilledSlot(
                 inningIndex: inningIndex,

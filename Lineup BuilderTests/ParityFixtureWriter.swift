@@ -209,6 +209,7 @@ final class ParityFixtureWriter: XCTestCase {
     private static func enc(_ r: AutoFillUnfilledReason) -> String {
         switch r {
         case .rosterTooSmall: return "rosterTooSmall"
+        case .playersNeededElsewhere: return "playersNeededElsewhere"
         case .neverPreferences: return "neverPreferences"
         case .pitcherReentry: return "pitcherReentry"
         case .pitchCapacityLimited: return "pitchCapacityLimited"
