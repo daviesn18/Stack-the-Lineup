@@ -1,6 +1,6 @@
 import { runAutoFill, incompleteMessage } from '../autofillCoordinator';
 import {
-  assign, benchUnplaced, changedInnings, clearPositions, displayPlayers, finalize, moveBatter, removePlayer, reopen, shortName,
+  assign, benchUnplaced, changedInnings, clearInning, clearPositions, displayPlayers, finalize, moveBatter, removePlayer, reopen, shortName,
   toggleAbsent, unassign,
 } from '../lineupOps';
 import { defaultFairPlayConfig, emptyLineup, type Lineup, type Player } from '../model';
@@ -21,6 +21,12 @@ describe('lineup edits behave like the iOS app', () => {
     let l = assign(base(), 'ID1', [0, 1], 'Bench');
     l = assign(l, 'ID2', [0], 'Bench');
     expect(l.innings[0].assignments).toEqual({ ID1: 'Bench', ID2: 'Bench' });
+  });
+
+  it('clearing one inning leaves the others alone', () => {
+    const l = clearInning(finalize(assign(base(), 'ID1', [0, 1], 'SS'), 'Nick'), 0);
+    expect(l.innings.slice(0, 2).map((i) => i.assignments)).toEqual([{}, { ID1: 'SS' }]);
+    expect(l.status).toBe('draft');
   });
 
   it('any edit to a finalized lineup reverts it to draft and clears the stamp', () => {
