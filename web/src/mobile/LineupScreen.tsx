@@ -16,6 +16,7 @@ import type { GateContext, GateState, ProFeature } from '@/workbench/proGate';
 import { useWorkbench } from '@/workbench/state';
 import { C } from '@/workbench/theme';
 
+import { ArchiveNudge } from './ArchiveReminder';
 import { ArchiveForm, ArchiveTool, GameDetailsForm, NewGameForm } from './GameForms';
 import { Pill, Section, Toggle } from './parts';
 import { PrintButtons } from './Printouts';
@@ -60,6 +61,7 @@ export function LineupScreen({ editable, syncing, gateOf }: { editable: boolean;
       <Tool label="New game" onPress={() => setForm('new')}><CalendarPlus size={24} color={c.accent} /></Tool>
       <ArchiveTool onOpen={() => setForm('archive')} />
     </>} still={!!drag} footer={w.players.length > 0 && <PrintButtons gateOf={gateOf} />}>
+      <ArchiveNudge onArchive={() => setForm('archive')} />
       <GameCard editable={editable} onOpen={setForm} />
       {w.players.length === 0 && <Notice>This team has no players yet. Add them on the Players tab.</Notice>}
       {w.players.length > 0 && (

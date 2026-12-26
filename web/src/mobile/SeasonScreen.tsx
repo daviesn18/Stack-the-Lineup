@@ -2,7 +2,7 @@
 // position coverage and bench innings; and one archived game in full.
 
 import { ChevronRight, CircleCheck, Copy, Info, TriangleAlert } from 'lucide-react-native';
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { Alert, Pressable, ScrollView, Share, StyleSheet, View } from 'react-native';
 
 import { buildRecap, issueSentence, pitchingSentence, recapSummary } from '@/core/gameRecap';
@@ -13,13 +13,15 @@ import { copyGameLog, copyMessage, lineupFromGameLog, lineupHasContent, template
 import { useTeam } from '@/data/teamStore';
 import { Notice, usePalette } from '@/ui/kit';
 import { Text } from '@/ui/text';
+import { useReadyToArchive } from '@/workbench/archiveReminder';
 import { plural } from '@/workbench/gameStatus';
 import type { GateContext, GateState, ProFeature } from '@/workbench/proGate';
 import { neverPlayed, peopleIn, seasonTotals, type PlayerTotals } from '@/workbench/season';
 import { useWorkbench, type HistView } from '@/workbench/state';
 import { badgeColor, C } from '@/workbench/theme';
 
-import { NotesForm, PitchCountsForm } from './GameForms';
+import { ReadyToArchive } from './ArchiveReminder';
+import { ArchiveForm, NotesForm, PitchCountsForm } from './GameForms';
 import { Line, Pill, Section, Segmented, useCanSave } from './parts';
 import { Screen } from './Screen';
 import { SaveTemplateForm, SaveTemplateRow } from './Templates';
@@ -30,6 +32,18 @@ const shortDate = (d: Date) => d.toLocaleDateString('en-US', { weekday: 'short',
 type Totals = ReturnType<typeof seasonTotals>;
 
 export function SeasonScreen({ gateOf }: { gateOf(f: ProFeature): GateState }) {
+  const [archiving, setArchiving] = useState(false);
+  // Shown without Pro too: archiving is free.
+  const ready = useReadyToArchive() && <ReadyToArchive onArchive={() => setArchiving(true)} />;
+  return (
+    <>
+      <History gateOf={gateOf} ready={ready} />
+      {archiving && <ArchiveForm gateOf={gateOf} onClose={() => setArchiving(false)} />}
+    </>
+  );
+}
+
+function History({ gateOf, ready }: { gateOf(f: ProFeature): GateState; ready: ReactNode }) {
   const w = useWorkbench();
   const totals = useMemo(() => seasonTotals(w.players, w.gameLogs), [w.players, w.gameLogs]);
   const gate = gateOf('game_history');
@@ -38,14 +52,16 @@ export function SeasonScreen({ gateOf }: { gateOf(f: ProFeature): GateState }) {
   if (gate === 'locked') {
     return (
       <Screen title="History">
+        {ready}
         <Notice>{`Season history is part of Pro. ${n ? `You have ${plural(n, 'archived game')}, and ${n === 1 ? "it's" : "they're"} kept.` : 'Archiving a game is free, and every game you archive is kept.'}`}</Notice>
       </Screen>
     );
   }
-  if (n === 0) return <Screen title="History"><Notice>No archived games yet. After a game, tap the archive button on the Lineup or Positions tab.</Notice></Screen>;
+  if (n === 0) return <Screen title="History">{ready}<Notice>No archived games yet. After a game, tap the archive button on the Lineup or Positions tab.</Notice></Screen>;
   const empty = w.players.length === 0;
   return (
     <Screen title="History" pinned={<Segmented label="History" value={w.histView} options={VIEWS} onChange={w.setHistView} />}>
+      {ready}
       {w.histView === 'games' && <Games />}
       {w.histView !== 'games' && empty && <Notice>No players on the roster. Your archived games are under Games.</Notice>}
       {w.histView === 'players' && !empty && <Players totals={totals} />}

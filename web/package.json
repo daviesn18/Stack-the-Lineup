@@ -68,6 +68,7 @@
     "typecheck": "tsc --noEmit",
     "test": "TZ=America/Los_Angeles jest",
     "build:web": "expo export -p web",
+    "build:android": "expo export -p android --output-dir dist-android",
     "test:db": "TZ=America/Los_Angeles node --import tsx --test --test-reporter=spec \"supabase/tests/*.test.mjs\" \"supabase/tests/*.test.ts\""
   },
   "private": true,

@@ -27,7 +27,7 @@ export function NewGameDialog() {
   const l = w.lineup;
   const close = () => w.setNewGameOpen(false);
   const canArchive = hasGameDetails(l);
-  const [archive, setArchive] = useState(false);
+  const [archive, setArchive] = useState(w.newGameOpen === 'archive');
   // archive_game caps innings played at the team's game length, so offer no more than that.
   const maxInnings = Math.min(l.innings.length, w.team.gameInningCount);
   const [innings, setInnings] = useState(maxInnings);
