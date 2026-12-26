@@ -3,7 +3,7 @@
 // so hover, drag and drop, right-click and the keyboard work as on a desktop
 // app. Android will get its own screens.
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { canEdit } from '@/data/sharing';
 import { useTeam } from '@/data/teamStore';
@@ -39,6 +39,7 @@ function Frame({ demo }: { demo?: boolean }) {
   const { saveError, dismissSaveError, saving, notice, dismissNotice } = useTeam();
   const [accountOpen, setAccountOpen] = useState(false);
   useKeyboard();
+  useRefreshOnReturn();
   return (
     // Below 1024px wide (not designed yet) the frame keeps its width and the page scrolls sideways.
     <div className="stl" style={{ position: 'fixed', inset: 0, overflow: 'auto', background: C.grouped }}>
@@ -81,6 +82,33 @@ function Frame({ demo }: { demo?: boolean }) {
       {saving && <span aria-live="polite" style={{ position: 'fixed', right: 14, bottom: 10, fontSize: 12, color: C.label3 }}>Saving…</span>}
     </div>
   );
+}
+
+/**
+ * Shows changes made on other devices when the coach comes back to this tab.
+ * Settings, the player panel and New game work on their own copy of the data,
+ * so a refresh waits until they close; so do a menu, a question and a drag.
+ */
+function useRefreshOnReturn() {
+  const w = useWorkbench();
+  const { refresh } = useTeam();
+  const due = useRef(false);
+  const busy = w.screen === 'settings' || !!w.playerModal || w.newGameOpen || !!w.picker || !!w.menu || !!w.pendingOverride || !!w.dragging;
+  useEffect(() => {
+    const run = () => {
+      if (!due.current || busy || document.visibilityState !== 'visible') return;
+      due.current = false;
+      void refresh();
+    };
+    const back = () => { due.current = true; run(); };
+    run();
+    window.addEventListener('focus', back);
+    document.addEventListener('visibilitychange', back);
+    return () => {
+      window.removeEventListener('focus', back);
+      document.removeEventListener('visibilitychange', back);
+    };
+  }, [busy, refresh]);
 }
 
 /** Esc closes overlays; ⌘Z/Ctrl+Z undoes while the undo toast is up; on the Field view, 1-9 and the arrows switch innings; B benches and A marks absent this inning from the menu. */

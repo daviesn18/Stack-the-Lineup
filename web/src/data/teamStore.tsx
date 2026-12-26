@@ -20,6 +20,7 @@ import { addGameLog, gameLogFrom, nextGameLineup, type ArchiveInput } from '../c
 import { defaultTemplate, withDefaultTemplate } from '../core/templates';
 import { signal, takeTallies, teamOpened } from './analytics';
 import { readOpenLineup, rememberOpenLineup } from './openLineup';
+import { refreshInLine, sameData } from './refresh';
 import { canChangeSettings, canEdit, isOwner, ownerDisplayName, resolveAccess, type MemberRow, type TeamAccess } from './sharing';
 import { supabase } from './supabase';
 import { upperId } from './teams';
@@ -326,6 +327,10 @@ interface TeamStore {
   /** Makes a template the one that fills every new game, or clears it with null (owner only). */
   setDefaultTemplate(id: string | null): void;
   reload(): Promise<void>;
+  /** Quietly shows changes made on other devices. Waits for saves, and never replaces an unsaved edit. */
+  refresh(): Promise<void>;
+  /** Goes up when a refresh brings in someone else's lineup, so an older Undo can't overwrite it. */
+  lineupRevision: number;
 }
 
 export type CalendarSyncResult = { ok: true; added: number; updated: number } | { ok: false; error: string };
@@ -353,6 +358,9 @@ export function TeamProvider({ teamId, demo, children }: { teamId: string; demo?
   const [pending, setPending] = useState(0);
   const current = useRef<TeamData | null>(null);
   const queue = useRef<Promise<void>>(Promise.resolve());
+  const unsaved = useRef(0);
+  const refreshing = useRef<Promise<void> | null>(null);
+  const [lineupRevision, setLineupRevision] = useState(0);
 
   const set = (next: TeamData) => {
     if (next.archivedNotice) setNotice(next.archivedNotice);
@@ -379,11 +387,32 @@ export function TeamProvider({ teamId, demo, children }: { teamId: string; demo?
   const enqueue = useCallback((work: () => Promise<void>) => {
     if (demo) return;
     setPending((n) => n + 1);
+    unsaved.current += 1;
     queue.current = queue.current.then(work).catch(async (e: Error) => {
       setSaveError(`${e.message}. Your last change wasn't saved; the lineup has been reloaded.`);
       await reload();
-    }).finally(() => setPending((n) => n - 1));
+    }).finally(() => { unsaved.current -= 1; setPending((n) => n - 1); });
   }, [reload, demo]);
+
+  const refresh = useCallback(() => {
+    if (demo) return Promise.resolve();
+    refreshing.current ??= refreshInLine<TeamData>({
+      inLine: (work) => { queue.current = queue.current.then(work); return queue.current; },
+      current: () => current.current,
+      unsaved: () => unsaved.current > 0,
+      load: (now) => {
+        // Another tab may have opened a different game since; this one stays on its own.
+        rememberOpenLineup(teamId, { lineupId: now.lineup.id, gameId: now.currentGameId ?? null });
+        return loadTeam(teamId);
+      },
+      show: (next, before) => {
+        if (sameData(next, before)) return;
+        if (!sameData(next.lineup, before.lineup)) setLineupRevision((n) => n + 1);
+        set(next);
+      },
+    }).finally(() => { refreshing.current = null; });
+    return refreshing.current;
+  }, [teamId, demo]);
 
   /**
    * Merge 4: refuses a change this coach's role doesn't allow, with a note
@@ -702,6 +731,7 @@ export function TeamProvider({ teamId, demo, children }: { teamId: string; demo?
     notice, dismissNotice: () => setNotice(null),
     editLineup, addPlayer, updatePlayer, deletePlayer, updateTeam, startNewGame, updateGameLog, deleteGameLog, openScheduledGame,
     syncCalendar, unlinkCalendar, saveTemplate, deleteTemplate, setDefaultTemplate, reload,
+    refresh, lineupRevision,
   };
   return <Ctx.Provider value={store}>{children}</Ctx.Provider>;
 }
