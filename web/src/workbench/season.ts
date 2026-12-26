@@ -1,7 +1,8 @@
 // Season numbers and pitch count rules shared by the web and Android screens.
 // Pure, so neither screen pulls in the other's components.
 
-import { displayName, isInfield, isOutfield, type FieldPosition, type GameLog, type Player } from '@/core/model';
+import { displayName, isInfield, isOutfield, type FieldPosition, type GameLog, type Lineup, type Player } from '@/core/model';
+import { hasGameDetails } from '@/core/newGame';
 
 /** The innings actually played in an archived game. */
 const playedInnings = (g: GameLog) => g.innings.slice(0, g.inningsPlayed || g.innings.length);
@@ -84,6 +85,18 @@ export function pitchersToCount(log: GameLog): string[] {
     for (const [id, pos] of Object.entries(inn.assignments)) if (pos === 'P' && !pitched.includes(id)) pitched.push(id);
   }
   return pitched;
+}
+
+const startOfDay = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+
+/** The open game was finalized and its day is over (iOS isPastAndFinalized), with something in it to archive. */
+export const readyToArchive = (l: Lineup, now: Date) =>
+  l.status === 'finalized' && startOfDay(l.gameDate) < startOfDay(now) && hasGameDetails(l);
+
+/** The reminder's question (iOS nudgeAlertMessage). */
+export function archiveMessage(l: Lineup): string {
+  const day = l.gameDate.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+  return l.opponent ? `Your game against ${l.opponent} was on ${day}. Ready to archive it?` : `Your game on ${day} is ready to archive.`;
 }
 
 const WEEK = 7 * 86_400_000;

@@ -73,11 +73,12 @@ export interface Workbench extends TeamData {
   playerModal: PlayerModal;
   setPlayerModal(m: PlayerModal): void;
   /** The New game dialog (archive this game, set up the next). */
-  newGameOpen: boolean;
+  /** 'archive' opens it with archiving this game already switched on. */
+  newGameOpen: boolean | 'archive';
   /** Welcome or What's New reopened from the palette (they open themselves when due). */
   intro: 'welcome' | 'whatsNew' | null;
   setIntro(kind: 'welcome' | 'whatsNew' | null): void;
-  setNewGameOpen(open: boolean): void;
+  setNewGameOpen(open: boolean | 'archive'): void;
   /** Team settings reports unsaved changes here, so leaving the page can ask first. */
   setSettingsDirty(dirty: boolean): void;
   /** Runs `fn` now, or after the coach agrees to drop unsaved team settings. */
@@ -128,7 +129,7 @@ export function WorkbenchProvider({ children }: { children: ReactNode }) {
   const [picker, setPicker] = useState<PickerState | null>(null);
   const [menu, setMenu] = useState<MenuState | null>(null);
   const [playerModal, setPlayerModal] = useState<PlayerModal>(null);
-  const [newGameOpen, setNewGameOpen] = useState(false);
+  const [newGameOpen, setNewGameOpen] = useState<boolean | 'archive'>(false);
   const [intro, setIntro] = useState<'welcome' | 'whatsNew' | null>(null);
   const [pendingLeave, setPendingLeave] = useState<(() => void) | null>(null);
   const [pendingOverride, setPendingOverride] = useState<{ message: string; run(): void } | null>(null);

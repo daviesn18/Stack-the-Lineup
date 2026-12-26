@@ -1,7 +1,8 @@
 name: Web CI
 
 # Web pilot (web/): lint, typecheck, Jest (incl. Swift/TypeScript parity
-# fixtures), the PGlite database tests, and the static web export Cloudflare serves.
+# fixtures), the PGlite database tests, the static web export Cloudflare serves,
+# and the Android app's JavaScript bundle (built from the same code).
 # The iOS workflow (ci.yml) is separate and never runs for web-only changes.
 
 on:
@@ -60,3 +61,7 @@ jobs:
 
       - name: Web export
         run: npm run build:web
+
+      # Catches web work that breaks Android. Not an installable app: that needs a native build.
+      - name: Android bundle
+        run: npm run build:android

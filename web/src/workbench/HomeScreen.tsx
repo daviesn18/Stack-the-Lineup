@@ -9,6 +9,7 @@ import { scheduledTitle, upcomingGames } from '@/core/schedule';
 import { canEdit } from '@/data/sharing';
 import { useTeam } from '@/data/teamStore';
 
+import { useArchiveNudge } from './archiveReminder';
 import { CalendarSyncDialog } from './CalendarSyncDialog';
 
 import { GameModal } from './GameScreen';
@@ -16,7 +17,7 @@ import { Icon } from './Icon';
 import { LockedPanel, useGate } from './pro';
 import { gameStatus, gameTitle, gameWhen, plural } from './gameStatus';
 import { seasonTotals, STALE_MS } from './season';
-import { PageHeader, Pill, PrimaryButton, SUB, type PillKind } from './Shell';
+import { PageHeader, Pill, PrimaryButton, SecondaryButton, SUB, type PillKind } from './Shell';
 import { useWorkbench, type Step } from './state';
 import { badgeColor, C } from './theme';
 
@@ -49,6 +50,7 @@ export function HomeScreen() {
         <span style={{ fontSize: 15, fontWeight: 600 }}>Home</span>
       </PageHeader>
       <div style={{ flex: 1, overflowY: 'auto', padding: 24 }}>
+        <ArchiveNudge />
         <div style={{ display: 'grid', gridTemplateColumns: '1.3fr 1fr', gap: 16, alignItems: 'stretch' }}>
           <section style={card} aria-label="Next game">
             <div style={{ display: 'flex', gap: 16 }}>
@@ -104,6 +106,24 @@ export function HomeScreen() {
         </div>
       </div>
     </div>
+  );
+}
+
+/** Asks about a finished game that hasn't been archived. "Not yet" puts it off for a day. */
+function ArchiveNudge() {
+  const w = useWorkbench();
+  const nudge = useArchiveNudge();
+  if (!nudge) return null;
+  return (
+    <section aria-label="Archive reminder" style={{ ...card, padding: '16px 22px', marginBottom: 16, display: 'flex', alignItems: 'center', gap: 14 }}>
+      <Icon name="archivebox" size={24} color={C.teal} />
+      <div style={{ flex: 1, minWidth: 0 }}>
+        <div style={{ fontSize: 15, fontWeight: 600 }}>{nudge.message}</div>
+        <div style={{ fontSize: 13, color: SUB, marginTop: 2 }}>Season stats and pitcher rest only count archived games.</div>
+      </div>
+      <SecondaryButton onClick={nudge.dismiss}>Not yet</SecondaryButton>
+      <PrimaryButton onClick={() => { nudge.accept(); w.setNewGameOpen('archive'); }}>Archive now</PrimaryButton>
+    </section>
   );
 }
 
