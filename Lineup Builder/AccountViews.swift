@@ -19,6 +19,9 @@ struct AccountSection: View {
     /// coach taps Sign Out (Merge 0b).
     @State private var unsyncedCount = 0
     @State private var confirmingDelete = false
+    /// Pro that goes on charging after the account is gone, checked when the
+    /// coach taps Delete Account.
+    @State private var hasSubscription = false
     @State private var deleting = false
     @State private var deleteError: String?
 
@@ -71,7 +74,10 @@ struct AccountSection: View {
                     }
 
                 Button(role: .destructive) {
-                    confirmingDelete = true
+                    Task {
+                        hasSubscription = await PurchaseManager.hasSubscriptionNow()
+                        confirmingDelete = true
+                    }
                 } label: {
                     HStack {
                         Text("Delete Account")
@@ -83,9 +89,7 @@ struct AccountSection: View {
                     Button("Delete Account", role: .destructive) { delete() }
                     Button("Cancel", role: .cancel) {}
                 } message: {
-                    Text(account.methods.contains(.apple)
-                         ? "This erases your sign-in and everything saved to it online, on every device. Apple will ask you to confirm. This can't be undone."
-                         : "This erases your sign-in and everything saved to it online, on every device. This can't be undone.")
+                    Text(DeleteAccountText.message(usesApple: account.methods.contains(.apple), hasSubscription: hasSubscription))
                 }
                 .alert("Couldn't delete the account", isPresented: Binding(get: { deleteError != nil }, set: { if !$0 { deleteError = nil } })) {
                     Button("OK", role: .cancel) {}
@@ -141,6 +145,19 @@ struct AccountSection: View {
             }
             deleting = false
         }
+    }
+}
+
+// MARK: - Delete Account wording
+
+nonisolated enum DeleteAccountText {
+    static func message(usesApple: Bool, hasSubscription: Bool) -> String {
+        var parts = ["This erases your sign-in and everything saved to it online, on every device."]
+        if usesApple { parts.append("Apple will ask you to confirm.") }
+        parts.append("This can't be undone.")
+        let text = parts.joined(separator: " ")
+        guard hasSubscription else { return text }
+        return text + "\n\nIt doesn't cancel your Pro subscription. Cancel it first, where you subscribed, or you'll keep being charged."
     }
 }
 

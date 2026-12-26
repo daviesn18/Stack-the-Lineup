@@ -24,7 +24,7 @@ export interface ConstraintSet {
 
 export type UnfilledReason =
   | 'rosterTooSmall' | 'neverPreferences' | 'pitcherReentry' | 'pitchCapacityLimited'
-  | 'pitchersResting' | 'avoidInstructions';
+  | 'pitchersResting' | 'avoidInstructions' | 'playersNeededElsewhere';
 export type OverrideReason =
   | 'pitcherSoftCapBypassed'
   | 'pitcherSoftCapBypassedByFallback'

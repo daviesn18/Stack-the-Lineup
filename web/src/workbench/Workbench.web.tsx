@@ -5,7 +5,7 @@
 
 import { useEffect, useState } from 'react';
 
-import { canEdit, ownerDisplayName } from '@/data/sharing';
+import { canEdit } from '@/data/sharing';
 import { useTeam } from '@/data/teamStore';
 
 import { AccountDialog } from './AccountDialog';
@@ -48,7 +48,7 @@ function Frame({ demo }: { demo?: boolean }) {
           {!canEdit(w.access) && (
             <div role="status" style={{ background: C.gray6, color: C.label, fontSize: 14, padding: '8px 20px', display: 'flex', gap: 8, alignItems: 'center', borderBottom: C.hair }}>
               <Icon name="eye" size={15} color={C.label2} />
-              <span>View only. {ownerDisplayName(w.access)} shared this team with you to see and print, not change.</span>
+              <span>You have view-only access</span>
             </div>
           )}
           {saveError && (
