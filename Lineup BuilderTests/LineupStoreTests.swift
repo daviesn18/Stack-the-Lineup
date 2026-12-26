@@ -451,6 +451,48 @@ final class LineupStoreTests: XCTestCase {
             "Players who played keep their order; a returning player goes back at the bottom")
     }
 
+    // MARK: - Archived game limit
+
+    private func pastGames(_ count: Int) -> [GameLog] {
+        (1...count).map { i in
+            GameLog(gameDate: Date(timeIntervalSinceNow: -86_400 * Double(i)), opponent: "Game \(i)",
+                    inningsPlayed: 6, battingOrder: [], innings: [], playerSnapshot: [])
+        }
+    }
+
+    /// Account sync sends a game missing from the phone as a delete, so
+    /// archiving must never drop one from an account team.
+    func testArchivingAnAccountTeamKeepsAndNeverDeletesOlderGames() {
+        let wasAccountTeams = store.accountTeamIDs
+        defer { store.accountTeamIDs = wasAccountTeams }
+        store.accountTeamIDs = [store.activeTeam.id]
+        store.activeTeam.gameLogs = pastGames(25)
+        let olderIDs = Set(store.gameLogs.map(\.id))
+        var slots = LineupSlots()
+        let before = TeamRowMapper.rows(from: store.activeTeam, slots: &slots).rows
+
+        let newID = store.archiveCurrentLineup(inningsPlayed: 6)
+
+        XCTAssertNil(store.gameLogLimit)
+        XCTAssertEqual(Set(store.gameLogs.map(\.id)), olderIDs.union([newID]))
+        let after = TeamRowMapper.rows(from: store.activeTeam, slots: &slots, base: before).rows
+        let changes = TeamRowsDiff.changes(from: before, to: after)
+        XCTAssertEqual(changes.deletedGameLogs, [])
+        XCTAssertEqual(changes.gameLogs.map(\.id), [newID])
+    }
+
+    func testArchivingADeviceTeamKeepsTheNewestTwenty() {
+        let wasAccountTeams = store.accountTeamIDs
+        defer { store.accountTeamIDs = wasAccountTeams }
+        store.accountTeamIDs = []
+        let past = pastGames(20)
+        store.activeTeam.gameLogs = past
+
+        let newID = store.archiveCurrentLineup(inningsPlayed: 6)
+
+        XCTAssertEqual(store.gameLogs.map(\.id), [newID] + past.dropLast().map(\.id))
+    }
+
     /// iCloud posts didChangeExternallyNotification on a background queue. The
     /// handler must accept that without tripping Swift 6's main-actor check
     /// (the 3.4 crash when a team was open on iPhone and iPad at once). The

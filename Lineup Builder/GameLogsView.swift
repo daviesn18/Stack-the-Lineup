@@ -265,6 +265,7 @@ struct GameLogsView: View {
             case .games:
                 GamesTabView(
                     logs: store.gameLogs,
+                    limit: store.gameLogLimit,
                     readyToArchive: readyToArchiveLineup,
                     logToDelete: $logToDelete,
                     showingDeleteConfirmation: $showingDeleteConfirmation,
@@ -632,6 +633,8 @@ private struct FlowLayout: Layout {
 
 private struct GamesTabView: View {
     let logs: [GameLog]
+    /// How many games this team keeps; nil when it keeps them all.
+    let limit: Int?
     let readyToArchive: Bool
     @Binding var logToDelete: GameLog?
     @Binding var showingDeleteConfirmation: Bool
@@ -679,8 +682,8 @@ private struct GamesTabView: View {
                 }
             }
 
-            if logs.count >= 20 {
-                Text("Showing your last 20 games. Older games are automatically removed.")
+            if let limit, logs.count >= limit {
+                Text("Showing your last \(limit) games. Older games are automatically removed.")
                     .font(.caption)
                     .foregroundColor(.secondary)
                     .listRowBackground(Color.clear)
