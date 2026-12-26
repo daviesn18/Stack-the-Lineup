@@ -110,7 +110,9 @@ export interface FairPlayConfig {
   /**
    * Web only. While fair play is paused the rule fields above are all off, so
    * the engine and the checks need no special case; the coach's own values
-   * wait here until they turn it back on. iOS ignores the key.
+   * wait here until they turn it back on. iOS never reads the key; it keeps it
+   * while every rule is off and drops it once one is on. Ignore it if any rule
+   * above is on.
    */
   pausedRules?: Partial<FairPlayConfig>;
 }

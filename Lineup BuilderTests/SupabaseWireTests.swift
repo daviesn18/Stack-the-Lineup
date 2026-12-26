@@ -41,7 +41,7 @@ final class SupabaseWireTests: XCTestCase {
         let logID = "c1b2c3d4-4444-4aaa-8bbb-0123456789ab"
         let json = """
         [{"id":"\(teamID)","owner_id":"\(teamID)","name":"Cubs","color_hex":"0000FF","coach_name":"",
-          "game_inning_count":6,"fair_play_config":{"pausedRules":{"noPitcher":true}},"pitching_config":{},
+          "game_inning_count":6,"fair_play_config":{"noConsecutiveBench":false,"minimumFieldingInnings":0,"minimumInfieldInnings":0,"minimumOutfieldInnings":0,"pausedRules":{"minimumFieldingInnings":4}},"pitching_config":{},
           "calendar_subscription_url":null,"default_template_id":null,"current_lineup_id":"\(lineupID)",
           "created_at":"2026-09-21T13:46:40.123456+00:00","updated_at":"2026-09-21T13:46:40.123456+00:00",
           "deleted_at":null,
@@ -86,7 +86,7 @@ final class SupabaseWireTests: XCTestCase {
         let (team, slots) = TeamRowMapper.team(from: rows)
         var s = slots
         let again = TeamRowMapper.rows(from: team, slots: &s, base: rows).rows
-        XCTAssertEqual(again.team.fairPlayConfig.objectValue?["pausedRules"], .object(["noPitcher": .bool(true)]))
+        XCTAssertEqual(again.team.fairPlayConfig.objectValue?["pausedRules"], .object(["minimumFieldingInnings": .int(4)]))
         XCTAssertEqual(again.cells, rows.cells)
     }
 }

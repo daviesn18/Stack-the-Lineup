@@ -38,8 +38,8 @@ export function AccountDialog({ onClose }: { onClose(): void }) {
           {subscribed && <Warning>Deleting your account doesn&apos;t cancel your Pro subscription. Cancel it first, where you subscribed, or you&apos;ll keep being charged.</Warning>}
           {usesApple(session?.user) && <p style={{ margin: '0 4px', fontSize: 14, lineHeight: 1.5 }}>Apple will ask you to confirm.</p>}
         </>}>
-        This erases your sign-in ({email}) and every team you have on the web, with their rosters, lineups and game
-        history. Teams in the iPhone app are not affected. This can&apos;t be undone.
+        This erases your sign-in ({email}) and every team you own in this account, with their rosters, lineups and game
+        history, on every device. Teams kept only on your iPhone or in iCloud aren&apos;t affected. This can&apos;t be undone.
       </ConfirmDelete>
     );
   }
@@ -57,7 +57,7 @@ export function AccountDialog({ onClose }: { onClose(): void }) {
         </Row>
       </Group>
       <Group label="Delete account">
-        <Row label="Delete my account and data" help="Erases your sign-in and every team you have on the web. Teams in the iPhone app are not affected.">
+        <Row label="Delete my account and data" help="Erases your sign-in and every team you own in this account, on every device. Teams kept only on your iPhone or in iCloud aren't affected.">
           <HeaderButton kind="danger" onClick={() => setConfirming(true)}>Delete account…</HeaderButton>
         </Row>
       </Group>

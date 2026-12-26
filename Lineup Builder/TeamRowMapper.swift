@@ -68,7 +68,7 @@ nonisolated enum TeamRowMapper {
                 ? team.colorHex : "0000FF",
             coachName: team.coachName,
             gameInningCount: min(max(team.gameInningCount, 3), 9),
-            fairPlayConfig: overlay(fairPlayJSON(team.fairPlayConfig), onto: base?.team.fairPlayConfig),
+            fairPlayConfig: fairPlayJSON(team.fairPlayConfig, onto: base?.team.fairPlayConfig),
             pitchingConfig: overlay(pitchingJSON(team.pitchingConfig), onto: base?.team.pitchingConfig),
             calendarSubscriptionURL: team.calendarSubscriptionURL,
             defaultTemplateID: team.defaultTemplateID.flatMap { templateIDs.contains($0) ? $0 : nil },
@@ -349,6 +349,16 @@ nonisolated enum TeamRowMapper {
         (try? JSONValue.encoding(config)) ?? .object([:])
     }
 
+    /// The same, keeping the web's own keys from `base`. The exception is
+    /// `pausedRules` (the coach's values while fair play is paused on the web):
+    /// once a rule is on here the pause is over, and leaving the key would show
+    /// the rules as paused on the web and turn them off at its next save.
+    static func fairPlayJSON(_ config: FairPlayConfig, onto base: JSONValue?) -> JSONValue {
+        guard case .object(var o) = overlay(fairPlayJSON(config), onto: base) else { return fairPlayJSON(config) }
+        if config.hasRuleOn { o["pausedRules"] = nil }
+        return .object(o)
+    }
+
     /// PitchingConfig as the database stores it: Swift writes `ageLimits` (an
     /// enum-keyed dictionary) as a flat [key, value, …] array; the database and
     /// the web hold a normal object.
@@ -377,7 +387,7 @@ nonisolated enum TeamRowMapper {
     }
 
     /// `fresh` with any top-level keys only `base` has kept, so a key the web
-    /// added (fair play's `pausedRules`) survives an iOS save.
+    /// added survives an iOS save.
     static func overlay(_ fresh: JSONValue, onto base: JSONValue?) -> JSONValue {
         guard case .object(let f) = fresh, case .object(let b)? = base else { return fresh }
         return .object(b.merging(f) { _, new in new })

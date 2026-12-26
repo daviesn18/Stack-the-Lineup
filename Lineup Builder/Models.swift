@@ -324,6 +324,15 @@ nonisolated struct FairPlayConfig: Codable, Sendable {
     /// used for rule presets in v2.5.
     var leagueRuleset: LeagueRuleset = .custom
 
+    /// Whether any rule the web's pause turns off is on. The positions on the
+    /// field (pitcher, catcher, outfielders) don't count: a pause leaves them
+    /// alone. Same list as RULE_KEYS in web/src/workbench/teamSettings.ts.
+    var hasRuleOn: Bool {
+        noConsecutiveBench || noConsecutivePosition || equalBenchTime || noRepeatPositions
+            || minimumFieldingInnings > 0 || minimumInfieldInnings > 0 || minimumOutfieldInnings > 0
+            || catcherToPitcherThreshold > 0 || pitcherToCatcherThreshold > 0
+    }
+
     // Safe decode: any missing key falls back to its default so adding
     // new fields in future versions never breaks existing saved configs.
     init(
@@ -1525,7 +1534,17 @@ class LineupStore: ObservableObject {
     // MARK: - Constants
     // Storage keys live on TeamStorage — the write path below and the read path
     // in TeamStorage.load() must never drift apart.
-    private let maxGameLogs   = 20
+
+    /// How many archived games a device or CloudKit team keeps. Those teams are
+    /// stored whole in UserDefaults and the iCloud KV store, so they stay small.
+    static let deviceGameLogLimit = 20
+
+    /// The active team's archived-game limit; nil keeps every game. Account
+    /// teams have none: their sync sends any game missing here as a delete, so
+    /// trimming would erase it from the account for every coach.
+    var gameLogLimit: Int? {
+        accountTeamIDs.contains(activeTeam.id) ? nil : Self.deviceGameLogLimit
+    }
 
     // MARK: - Init
     /// Trailing-edge debounce for the CloudKit push. See `CloudPushDebouncer`.
@@ -2385,11 +2404,7 @@ class LineupStore: ObservableObject {
             scheduledGameID: activeTeam.currentGameID
         )
 
-        activeTeam.gameLogs.append(log)
-        activeTeam.gameLogs.sort { $0.gameDate > $1.gameDate }
-        if activeTeam.gameLogs.count > maxGameLogs {
-            activeTeam.gameLogs = Array(activeTeam.gameLogs.prefix(maxGameLogs))
-        }
+        addGameLog(log)
 
         // If this lineup belonged to a scheduled game, that game has now been
         // played: drop its saved slot and detach the working lineup so the
@@ -2446,12 +2461,16 @@ class LineupStore: ObservableObject {
         save()
     }
 
+    /// Files an archived game, newest first, within the team's limit.
+    private func addGameLog(_ log: GameLog) {
+        var logs = activeTeam.gameLogs + [log]
+        logs.sort { $0.gameDate > $1.gameDate }
+        if let limit = gameLogLimit, logs.count > limit { logs = Array(logs.prefix(limit)) }
+        activeTeam.gameLogs = logs
+    }
+
     func insertDebugGameLog(_ log: GameLog) {
-        activeTeam.gameLogs.append(log)
-        activeTeam.gameLogs.sort { $0.gameDate > $1.gameDate }
-        if activeTeam.gameLogs.count > maxGameLogs {
-            activeTeam.gameLogs = Array(activeTeam.gameLogs.prefix(maxGameLogs))
-        }
+        addGameLog(log)
         save()
     }
 
