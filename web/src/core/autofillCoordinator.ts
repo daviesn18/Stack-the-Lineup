@@ -111,6 +111,9 @@ export function incompleteMessage(result: AutoFillResult, multiInning: boolean):
   if (of('rosterTooSmall').length) {
     parts.push(`${label(of('rosterTooSmall'))} could not be filled. Not enough active players to cover every field position. Mark additional players as active in the batting order, or assign these slots manually.`);
   }
+  if (of('playersNeededElsewhere').length) {
+    parts.push(`${label(of('playersNeededElsewhere'))} could not be filled. The players who could play there are needed at other positions. Assign manually, or update position preferences on the Roster tab.`);
+  }
   if (of('pitcherReentry').length) {
     parts.push(`${label(of('pitcherReentry'))} could not be filled. All eligible pitchers have already left the mound this game and cannot re-enter. Assign pitcher manually.`);
   }

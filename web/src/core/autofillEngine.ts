@@ -129,6 +129,12 @@ function shuffled<T>(items: T[], random: () => number): T[] {
   return a;
 }
 
+/** Compares two equal-length costs, first difference decides. */
+function comesBefore(a: number[], b: number[]): boolean {
+  const i = a.findIndex((x, k) => x !== b[k]);
+  return i >= 0 && a[i] < b[i];
+}
+
 const constraintsAreEmpty = (c: ConstraintSet) =>
   c.playerConstraints.length === 0 && !c.patternRules.benchInConsecutivePairs;
 
@@ -178,6 +184,9 @@ function fillInning(inningIndex: number, lineup: Lineup, ctx: Context) {
   let open: FieldPosition[] = shuffled(valid.filter((p) => !occupied.has(p)), ctx.random);
   const removeOpen = (pos: FieldPosition) => { open = open.filter((p) => p !== pos); };
   let filled = 0;
+  // For step 7, before this fill changes anything.
+  const fieldSpots = valid.length;
+  const coachBenched = new Set(active.filter((p) => here(p) === 'Bench').map((p) => p.id));
 
   // MARK: stat helpers (read the live lineup)
   const benchInningsSoFar = (p: Player) => range(0, inningIndex - 1).filter((i) => cell(i, p) === 'Bench').length;
@@ -282,6 +291,8 @@ function fillInning(inningIndex: number, lineup: Lineup, ctx: Context) {
     const fresh = candidates.filter((c) => !played.has(c));
     return fresh.length ? fresh : candidates;
   };
+  /** Placed by this fill's own choice, so step 5 may move them. Never a coach-set cell or an instruction. */
+  const movable = new Set<string>();
   const place = (p: Player, pos: FieldPosition) => {
     assign(p, pos);
     removeOpen(pos);
@@ -387,6 +398,11 @@ function fillInning(inningIndex: number, lineup: Lineup, ctx: Context) {
     fieldQueue = standardFieldOrder(fieldEligible);
   }
 
+  const placeFromQueue = (p: Player, pos: FieldPosition) => {
+    place(p, pos);
+    // A spot the coach asked for ("try Jake at short") stays put.
+    if (prioritizedPosition(p) !== pos) movable.add(p.id);
+  };
   for (const player of fieldQueue) {
     if (open.length === 0) break;
     let assigned = false;
@@ -396,14 +412,14 @@ function fillInning(inningIndex: number, lineup: Lineup, ctx: Context) {
       const candidates = filteringPitcher(player, freshCandidates(open.filter(isInfield), player));
       if (candidates.length) {
         const pos = resolvePosition(player, candidates);
-        if (pos) { place(player, pos); assigned = true; } else neverBlockedInfield = true;
+        if (pos) { placeFromQueue(player, pos); assigned = true; } else neverBlockedInfield = true;
       }
     }
     if (!assigned && needsOutfield(player)) {
       const candidates = freshCandidates(open.filter(isOutfield), player);
       if (candidates.length) {
         const pos = resolvePosition(player, candidates);
-        if (pos) { place(player, pos); assigned = true; } else neverBlockedOutfield = true;
+        if (pos) { placeFromQueue(player, pos); assigned = true; } else neverBlockedOutfield = true;
       }
     }
     if (!assigned) {
@@ -412,7 +428,7 @@ function fillInning(inningIndex: number, lineup: Lineup, ctx: Context) {
       if (neverBlockedOutfield) fallback = fallback.filter((x) => !isOutfield(x));
       fallback = filteringPitcher(player, freshCandidates(fallback, player));
       const pos = resolvePosition(player, fallback);
-      if (pos) place(player, pos);
+      if (pos) placeFromQueue(player, pos);
     }
   }
 
@@ -433,7 +449,84 @@ function fillInning(inningIndex: number, lineup: Lineup, ctx: Context) {
     }
   }
 
-  // MARK: 5. bench: fewest bench innings first; back-to-back only when unavoidable
+  // MARK: 5. swap to cover what's still open
+  //
+  // The queue places players one at a time and never looks back, so the last
+  // spot can be one that nobody still waiting may play (usually P: they've left
+  // the mound) while someone who could is already in the field. Move that
+  // fielder over and give a waiting player the spot they leave.
+  /** Runs a pitcher check as if a movable player had no spot yet: this fill's own placement isn't a mound exit. */
+  const ifUnplaced = (p: Player, check: (p: Player) => boolean) => {
+    const pos = here(p);
+    if (pos === undefined || !movable.has(p.id)) return check(p);
+    delete lineup.innings[inningIndex].assignments[p.id];
+    const ok = check(p);
+    assign(p, pos);
+    return ok;
+  };
+  const couldPitch = (p: Player) => ifUnplaced(p, isPitcherEligible);
+  const canTake = (p: Player, pos: FieldPosition) =>
+    prefsOf(p)[pos] !== 'Never' && !avoidedPositions(p).has(pos) && (pos !== 'P' || couldPitch(p));
+  /** Same order as preferredPosition. */
+  const preferenceRank = (p: Player, pos: FieldPosition) => {
+    const tier = prefsOf(p)[pos];
+    return tier === 'Strength' ? 0 : tier === 'Capable' ? 1 : tier === undefined ? 2 : 3;
+  };
+  /** Zones (infield, outfield) the player would still be missing with `pos` this inning. */
+  const missingZones = (p: Player, pos: FieldPosition) => {
+    const has = (pred: (x: FieldPosition) => boolean) =>
+      pred(pos) || lineup.innings.some((inn, i) => {
+        const x = i === inningIndex ? undefined : inn.assignments[p.id];
+        return x !== undefined && pred(x);
+      });
+    return Number(!has(isInfield)) + Number(!has(isOutfield));
+  };
+  const repeats = (p: Player, pos: FieldPosition) =>
+    Number(config.noRepeatPositions && range(0, inningIndex - 1).some((i) => cell(i, p) === pos));
+
+  /** Covers one open spot if a single move can. `mover` is null when the waiting player takes it directly. */
+  const cover = (hole: FieldPosition) => {
+    const waiting = shuffled(active.filter((p) => here(p) === undefined && !forcedBench.has(p.id)), ctx.random);
+    const movers = shuffled(active.filter((p) => movable.has(p.id) && canTake(p, hole)), ctx.random);
+    let best: { cost: number[]; mover: Player | null; sub: Player; subPos: FieldPosition } | null = null;
+    for (const mover of [null, ...movers]) {
+      const subPos = mover ? here(mover)! : hole;
+      for (const sub of waiting) {
+        if (!canTake(sub, subPos)) continue;
+        const moves: [Player, FieldPosition][] = mover ? [[mover, hole], [sub, subPos]] : [[sub, subPos]];
+        const sum = (f: (p: Player, pos: FieldPosition) => number) => moves.reduce((n, [p, pos]) => n + f(p, pos), 0);
+        const pitcher = moves.find(([, pos]) => pos === 'P')?.[0];
+        // Lowest wins, first difference decides: whoever is most due off the
+        // bench, then zone needs, repeats, mound innings, preferences.
+        const cost = [
+          config.equalBenchTime ? -benchInningsSoFar(sub) : 0,
+          config.noConsecutiveBench && benchedLastInning(sub) ? 0 : 1,
+          sum(missingZones),
+          sum(repeats),
+          pitcher ? pitcherInningsSoFar(pitcher) : 0,
+          sum(preferenceRank),
+        ];
+        if (!best || comesBefore(cost, best.cost)) best = { cost, mover, sub, subPos };
+      }
+    }
+    if (!best) return false;
+    if (best.mover) assign(best.mover, hole);
+    assign(best.sub, best.subPos);
+    movable.add(best.sub.id);
+    removeOpen(hole);
+    filled += 1;
+    const pitcher = hole === 'P' ? (best.mover ?? best.sub) : best.subPos === 'P' ? best.sub : null;
+    if (pitcher && !constraintsAreEmpty(constraints) && pitcherInningsSoFar(pitcher) > MAX_PITCHER_INNINGS_SOFT_CAP) {
+      overrides.push({ inningIndex, playerID: pitcher.id, target: { kind: 'position', position: 'P' },
+        reason: 'pitcherSoftCapBypassedByFallback' });
+    }
+    return true;
+  };
+  // Pitcher first, as the hardest to cover. One move can make another possible, so go until none helps.
+  const byDifficulty = () => [...open].sort((x, y) => Number(y === 'P') - Number(x === 'P'));
+  while (byDifficulty().some(cover)) { /* covered one; look again */ }
+
+  // MARK: 6. bench: fewest bench innings first; back-to-back only when unavoidable
   const benchQueue = active.filter((p) => here(p) === undefined).sort((a, b) => {
     const ab = benchInningsSoFar(a), bb = benchInningsSoFar(b);
     if (ab !== bb) return ab - bb;
@@ -448,28 +541,32 @@ function fillInning(inningIndex: number, lineup: Lineup, ctx: Context) {
   }
   for (const p of backToBack) { assign(p, 'Bench'); filled += 1; }
 
-  // MARK: 6. explain what stayed open
+  // MARK: 7. explain what stayed open
+  // Fewer fielders than spots, or enough of them but no legal way to line them up?
+  const benchedByCoach = (p: Player) => forcedBench.has(p.id) || coachBenched.has(p.id);
+  const isShort = active.filter((p) => !benchedByCoach(p)).length < fieldSpots;
+  const uncovered: UnfilledReason = isShort ? 'rosterTooSmall' : 'playersNeededElsewhere';
   const unfilled: Unfilled[] = open.map((position) => {
     let reason: UnfilledReason;
     if (position === 'P') {
       // Same order as iOS: the most specific cause wins.
       const allNever = active.every((p) => prefsOf(p).P === 'Never');
       // "Base" here means every hard rule, rest included (iOS's isPitcherBaseEligible).
-      const passesHardRules = (p: Player) => isPitcherBaseEligible(p) && !restBlocked(p);
+      const passesHardRules = (p: Player) => ifUnplaced(p, isPitcherBaseEligible) && !restBlocked(p);
       const anyBase = active.some(passesHardRules);
-      const anyFull = active.some(isPitcherEligible);
+      const anyFull = active.some(couldPitch);
       reason = allNever ? 'neverPreferences'
         // Everyone who could have pitched was told to stay off the mound
         // (directly or by an infield avoid).
-        : anyFull && active.every((p) => !isPitcherEligible(p) || avoidedPositions(p).has('P'))
+        : anyFull && active.every((p) => !couldPitch(p) || avoidedPositions(p).has('P'))
           ? 'avoidInstructions'
         // Nobody passes the hard rules, and someone would if not for rest / no age.
         : !anyBase && active.some((p) => isPitcherBaseEligible(p) && restBlocked(p)) ? 'pitchersResting'
         : anyBase && !anyFull ? 'pitchCapacityLimited'
         : !anyBase ? 'pitcherReentry'
-        : 'rosterTooSmall';
+        : uncovered;
     } else {
-      reason = active.some((p) => prefsOf(p)[position] !== 'Never') ? 'rosterTooSmall' : 'neverPreferences';
+      reason = active.some((p) => prefsOf(p)[position] !== 'Never') ? uncovered : 'neverPreferences';
     }
     return { inningIndex, position, reason };
   });
