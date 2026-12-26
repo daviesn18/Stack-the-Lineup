@@ -106,6 +106,14 @@ describe('iOS decode fallbacks', () => {
     expect(team.lineup.innings).toHaveLength(7);
   });
 
+  it('ignores unreadable paused rules without losing the rest of the config', () => {
+    for (const pausedRules of ['oops', { minimumFieldingInnings: 'four' }, null]) {
+      const { team } = parseStlTeam(envelope({ fairPlayConfig: { noPitcher: true, pausedRules } }));
+      expect(team.fairPlayConfig.noPitcher).toBe(true);
+      expect(team.fairPlayConfig).not.toHaveProperty('pausedRules');
+    }
+  });
+
   it('upper-cases UUIDs and pitch-count keys', () => {
     const { team } = parseStlTeam(envelope({
       players: [player(P1.toLowerCase())],

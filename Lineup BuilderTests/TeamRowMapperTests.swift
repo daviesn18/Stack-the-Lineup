@@ -183,6 +183,14 @@ final class TeamRowMapperTests: XCTestCase {
         XCTAssertEqual(TeamRowMapper.fairPlayJSON(resumed), TeamRowMapper.fairPlayJSON(customRules))
     }
 
+    func testResetKeepsThePositionsOnTheField() {
+        for config in [customRules, customRules.paused()] {
+            let reset = config.resetToDefaults()
+            let expected = FairPlayConfig(noPitcher: true, outfielderCount: 4, leagueRuleset: .littleLeague)
+            XCTAssertEqual(TeamRowMapper.fairPlayJSON(reset), TeamRowMapper.fairPlayJSON(expected))
+        }
+    }
+
     func testPausingWithNoRulesOnKeepsNothing() {
         XCTAssertNil(rulesOff.paused().pausedRules)
         XCTAssertFalse(rulesOff.paused().isPaused)

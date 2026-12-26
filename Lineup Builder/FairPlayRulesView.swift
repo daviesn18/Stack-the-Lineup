@@ -30,8 +30,9 @@ struct FairPlayRulesView: View {
         store.teams.first(where: { $0.id == teamID })?.gameInningCount ?? 9
     }
 
+    /// The default rules for this team's game length, with its own positions.
     private var defaults: FairPlayConfig {
-        FairPlayConfig().limited(toInnings: gameInnings)
+        config.resetToDefaults().limited(toInnings: gameInnings)
     }
 
     // MARK: - Body
@@ -80,16 +81,8 @@ struct FairPlayRulesView: View {
                 set: { enabled in
                     withAnimation {
                         rulesEnabled = enabled
-                        // Nothing kept to go back to: start from the defaults,
-                        // leaving the positions on the field as they are.
-                        if enabled && !config.hasRuleOn {
-                            var fresh = defaults
-                            fresh.noPitcher = config.noPitcher
-                            fresh.noCatcher = config.noCatcher
-                            fresh.outfielderCount = config.outfielderCount
-                            fresh.leagueRuleset = config.leagueRuleset
-                            config = fresh
-                        }
+                        // Nothing kept to go back to: start from the defaults.
+                        if enabled && !config.hasRuleOn { config = defaults }
                     }
                 }
             ))
@@ -205,7 +198,7 @@ struct FairPlayRulesView: View {
                 }
             }
         } footer: {
-            Text("Defaults: No Back-to-Back Bench on, \(Plural.innings(defaults.minimumFieldingInnings)) fielded minimum, 1 infield and 1 outfield minimum, all other rules off.")
+            Text("Defaults: No Back-to-Back Bench on, \(Plural.innings(defaults.minimumFieldingInnings)) fielded minimum, 1 infield and 1 outfield minimum, all other rules off. Position restrictions stay as they are.")
         }
     }
 

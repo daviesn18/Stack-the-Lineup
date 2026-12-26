@@ -387,6 +387,13 @@ nonisolated struct FairPlayConfig: Codable, Sendable {
         return c
     }
 
+    /// The default rules, keeping the positions on the field and the league as
+    /// they are. Same as resetFairPlay in web/src/workbench/teamSettings.ts.
+    func resetToDefaults() -> FairPlayConfig {
+        FairPlayConfig(noPitcher: noPitcher, noCatcher: noCatcher, outfielderCount: outfielderCount,
+                       leagueRuleset: leagueRuleset)
+    }
+
     /// Sets every rule a pause covers; a missing one is off.
     private mutating func setRules(from r: PausedRules) {
         noConsecutiveBench = r.noConsecutiveBench ?? false

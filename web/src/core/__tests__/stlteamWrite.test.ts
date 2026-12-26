@@ -21,6 +21,17 @@ describe('writeStlTeam', () => {
     expect(back.exportedAt.toISOString()).toBe('2026-11-06T18:04:05.000Z');
   });
 
+  it("keeps the coach's values when fair play is paused", () => {
+    const fairPlayConfig = {
+      ...team.fairPlayConfig, noConsecutiveBench: false, noConsecutivePosition: false, equalBenchTime: false, noRepeatPositions: false,
+      minimumFieldingInnings: 0, minimumInfieldInnings: 0, minimumOutfieldInnings: 0,
+      catcherToPitcherThreshold: 0, pitcherToCatcherThreshold: 0,
+      pausedRules: { noConsecutiveBench: true, equalBenchTime: false, minimumFieldingInnings: 3, catcherToPitcherThreshold: 4 },
+    };
+    const again = parseStlTeam(writeStlTeam({ ...team, fairPlayConfig }, '1.0-web')).team;
+    expect(again.fairPlayConfig).toEqual(fairPlayConfig);
+  });
+
   it('writes Swift shapes: flat dictionaries, whole-second dates, sorted keys', () => {
     const o = JSON.parse(text);
     expect(o.exportedAt).toBe('2026-11-06T18:04:05Z');
