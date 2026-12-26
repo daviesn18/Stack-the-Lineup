@@ -52,7 +52,7 @@ nonisolated enum TeamRowMapper {
     ///   - slots: lineup row ids, updated in place: a lineup seen for the first
     ///     time gets a new id, and games no longer on the schedule are dropped.
     ///   - base: the rows the server last confirmed, if any. Two things carry
-    ///     over from it: config keys iOS doesn't know (the web's `pausedRules`),
+    ///     over from it: config keys iOS doesn't know (added by the web later),
     ///     and lineup rows iOS has no slot for, so iOS never deletes them.
     static func rows(from team: Team, slots: inout LineupSlots, base: TeamRows? = nil) -> Mapped {
         var notes: [String] = []
@@ -350,9 +350,11 @@ nonisolated enum TeamRowMapper {
     }
 
     /// The same, keeping the web's own keys from `base`. The exception is
-    /// `pausedRules` (the coach's values while fair play is paused on the web):
-    /// once a rule is on here the pause is over, and leaving the key would show
-    /// the rules as paused on the web and turn them off at its next save.
+    /// `pausedRules` (the coach's values while fair play is paused): once a rule
+    /// is on the pause is over, and leaving the key would show the rules as
+    /// paused on the web and turn them off at its next save. With every rule off
+    /// and no kept values here, the base's stay: a team saved by an app version
+    /// that didn't read the key must not erase them.
     static func fairPlayJSON(_ config: FairPlayConfig, onto base: JSONValue?) -> JSONValue {
         guard case .object(var o) = overlay(fairPlayJSON(config), onto: base) else { return fairPlayJSON(config) }
         if config.hasRuleOn { o["pausedRules"] = nil }

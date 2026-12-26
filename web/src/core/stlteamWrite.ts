@@ -70,8 +70,8 @@ function pitchingConfig(c: PitchingConfig): Json {
   };
 }
 
-// pausedRules is web-only and iOS ignores it, so the iPhone sees what the web
-// enforces (rules off while paused) and a web re-import keeps the coach's values.
+// While fair play is paused the rules are written off, with the coach's values in
+// pausedRules. iOS reads and writes the same key.
 const fairPlayConfig = (c: FairPlayConfig): Json => ({ ...c } as Json);
 
 const template = (t: LineupTemplate): Json => ({

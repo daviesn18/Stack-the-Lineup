@@ -181,6 +181,24 @@ final class LineupStoreTests: XCTestCase {
         XCTAssertEqual(store.fairPlayConfig.pitcherToCatcherThreshold, 5)
     }
 
+    func testShorteningTheGameLowersPausedMinimumsToo() {
+        let id = store.activeTeamID!
+        store.updateGameInningCount(6, for: id)
+        var config = FairPlayConfig()
+        config.minimumFieldingInnings = 6
+        config.pitcherToCatcherThreshold = 5
+        store.updateFairPlayConfig(config.paused(), for: id)
+
+        store.updateGameInningCount(4, for: id)
+
+        XCTAssertTrue(store.fairPlayConfig.isPaused, "a shorter game doesn't end the pause")
+        XCTAssertEqual(store.fairPlayConfig.minimumFieldingInnings, 0)
+        let resumed = store.fairPlayConfig.resumed()
+        XCTAssertEqual(resumed.minimumFieldingInnings, 4)
+        XCTAssertEqual(resumed.pitcherToCatcherThreshold, 4)
+        XCTAssertEqual(resumed.minimumInfieldInnings, 1, "a minimum that already fits is left alone")
+    }
+
     func testNewTeamWithAShortGameStartsWithinIt() {
         store.addTeam(name: "Short", gameInningCount: 3)
         XCTAssertEqual(store.fairPlayConfig.minimumFieldingInnings, 3)
