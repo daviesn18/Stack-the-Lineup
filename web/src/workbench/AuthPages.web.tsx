@@ -1,14 +1,16 @@
 // Sign-in and set-password for the web, in the workbench's design system: a
 // navy brand panel on the left (hidden on narrow windows) and the form on the
-// right. Continue with Apple / Google sit above the email form. Forgot
-// password is its own view of the same form, and ends on a "check your email"
-// confirmation.
+// right. Continue with Apple / Google sit above the email form. Create account
+// and Forgot password are their own views of the same form, and each ends on a
+// "check your email" confirmation.
 
 import { useRouter } from 'expo-router';
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 
 import { useAuth } from '@/data/auth';
+import { authMessage } from '@/data/authMessage';
 import { needsPassword, parseConfirmLink } from '@/data/confirmLink';
+import { createAccount, MIN_PASSWORD, resendConfirmation, signInWithEmail } from '@/data/emailAccount';
 import { arrivedVia, oauthError, supabase } from '@/data/supabase';
 
 import { Field, Input } from './controls';
@@ -20,11 +22,11 @@ import { C, CSS } from './theme';
 const NAVY = '#1B2C5D';
 
 /**
- * `intro` and `footer` replace the greeting and the new-account note: the
- * /join page signs a coach in on its way to joining a team.
+ * `joining`: the /join page signs a coach in on its way to joining a team. It
+ * opens on Create account, as the iPhone does for an invite.
  */
-export function SignInPage({ intro, footer }: { intro?: { title: string; sub: string }; footer?: string } = {}) {
-  const [mode, setMode] = useState<'signIn' | 'reset' | 'sent'>('signIn');
+export function SignInPage({ joining = false }: { joining?: boolean } = {}) {
+  const [mode, setMode] = useState<'signIn' | 'create' | 'confirm' | 'reset' | 'sent'>(joining ? 'create' : 'signIn');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
@@ -40,17 +42,17 @@ export function SignInPage({ intro, footer }: { intro?: { title: string; sub: st
     if (error) { setProvider(null); setError(error.message); }
   }
 
-  async function signIn(e: FormEvent) {
+  const creating = mode === 'create';
+  const ready = !!email.trim() && (creating ? password.length >= MIN_PASSWORD : !!password);
+
+  async function submit(e: FormEvent) {
     e.preventDefault();
-    if (!email.trim() || !password) return;
+    if (!ready || busy) return;
     setBusy(true); setError(null);
-    const { error } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
+    const result = await (creating ? createAccount : signInWithEmail)(email, password);
     setBusy(false);
-    if (error) {
-      setError(error.message === 'Invalid login credentials'
-        ? "That email and password don't match. Check both, or reset your password."
-        : error.message);
-    }
+    if (result.kind === 'confirm') go('confirm');
+    else if (result.kind === 'failed') setError(result.message);
   }
 
   async function sendReset(e: FormEvent) {
@@ -59,27 +61,37 @@ export function SignInPage({ intro, footer }: { intro?: { title: string; sub: st
     setBusy(true); setError(null);
     const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), { redirectTo: window.location.origin });
     setBusy(false);
-    if (error) setError(error.message); else go('sent');
+    if (error) setError(authMessage(error)); else go('sent');
   }
 
   return (
-    <Frame footer={footer ?? 'New here? Continue with Apple or Google to make a free account. Already coach on iPhone or iPad? Sign in the same way to see your teams.'}>
-      {mode === 'signIn' && (
-        <form onSubmit={signIn} style={FORM}>
-          <Heading title={intro?.title ?? 'Sign in'} sub={intro?.sub ?? 'Welcome back, coach.'} />
+    <Frame footer={joining ? 'Your account works on the web, iPhone and iPad.' : 'Already coach on iPhone or iPad? Sign in the same way to see your teams.'}>
+      {(mode === 'signIn' || creating) && (
+        <form key={mode} onSubmit={submit} style={FORM}>
+          {creating
+            ? <Heading title={joining ? 'Make a free account to join' : 'Create your account'}
+                sub={joining ? "A head coach invited you to their team. You'll join as soon as you're in." : "It's free, and works on the web, iPhone and iPad."} />
+            : <Heading title={joining ? 'Sign in to join' : 'Sign in'}
+                sub={joining ? "A head coach invited you to their team. You'll join as soon as you're in." : 'Welcome back, coach.'} />}
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
             <OAuthButton provider="apple" busy={provider === 'apple'} disabled={!!provider} onClick={() => void continueWith('apple')} />
             <OAuthButton provider="google" busy={provider === 'google'} disabled={!!provider} onClick={() => void continueWith('google')} />
           </div>
           <Divider />
           <Field label="Email"><Input type="email" value={email} onChange={setEmail} autoComplete="email" autoFocus height={40} /></Field>
-          <Field label="Password" aside={<LinkButton onClick={() => go('reset')}>Forgot password?</LinkButton>}>
-            <Input type="password" value={password} onChange={setPassword} autoComplete="current-password" height={40} />
+          <Field label="Password" aside={creating
+            ? <span style={{ fontSize: 12, color: SUB }}>At least {MIN_PASSWORD} characters</span>
+            : <LinkButton onClick={() => go('reset')}>Forgot password?</LinkButton>}>
+            <Input type="password" value={password} onChange={setPassword} autoComplete={creating ? 'new-password' : 'current-password'} height={40} />
           </Field>
           {error && <ErrorNote>{error}</ErrorNote>}
-          <Submit busy={busy} disabled={!email.trim() || !password}>Sign in</Submit>
+          <Submit busy={busy} disabled={!ready}>{creating ? 'Create account' : 'Sign in'}</Submit>
+          <LinkButton onClick={() => go(creating ? 'signIn' : 'create')} center>
+            {creating ? 'Already have an account? Sign in' : 'New here? Create an account'}
+          </LinkButton>
         </form>
       )}
+      {mode === 'confirm' && <ConfirmSent email={email.trim()} joining={joining} onSignIn={() => go('signIn')} onReset={() => go('reset')} />}
       {mode === 'reset' && (
         <form onSubmit={sendReset} style={FORM}>
           <Heading title="Reset your password" sub="Enter your email and we'll send you a link to choose a new password." />
@@ -99,6 +111,44 @@ export function SignInPage({ intro, footer }: { intro?: { title: string; sub: st
         </div>
       )}
     </Frame>
+  );
+}
+
+/**
+ * After Create account, or signing in before confirming. An address that
+ * already has an account gets no email, and the server won't say so.
+ */
+function ConfirmSent({ email, joining, onSignIn, onReset }: { email: string; joining: boolean; onSignIn(): void; onReset(): void }) {
+  const [busy, setBusy] = useState(false);
+  const [again, setAgain] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function resend() {
+    if (busy) return;
+    setBusy(true); setError(null); setAgain(false);
+    const failure = await resendConfirmation(email);
+    setBusy(false);
+    if (failure) setError(failure); else setAgain(true);
+  }
+
+  return (
+    <div style={FORM}>
+      <span style={{ width: 44, height: 44, borderRadius: 22, background: 'rgba(52,199,89,0.14)', display: 'grid', placeItems: 'center' }}>
+        <Icon name="checkmark" size={22} color={C.green} />
+      </span>
+      <Heading title="Check your email"
+        sub={`Open the link we sent to ${email} to confirm your account.${joining ? " You'll join the team as soon as you do." : ''}`} />
+      <p style={{ margin: 0, fontSize: 13, lineHeight: 1.5, color: SUB }}>
+        Nothing there? Check your spam folder. If you already have an account with this email, no link is sent: sign in or reset your password instead.
+      </p>
+      {error && <ErrorNote>{error}</ErrorNote>}
+      {again && <p role="status" style={{ margin: 0, fontSize: 13, color: SUB }}>Sent. It can take a minute to arrive.</p>}
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 18 }}>
+        <LinkButton onClick={() => void resend()}>{busy ? 'Sending…' : 'Send it again'}</LinkButton>
+        <LinkButton onClick={onSignIn}>Sign in</LinkButton>
+        <LinkButton onClick={onReset}>Reset password</LinkButton>
+      </div>
+    </div>
   );
 }
 
@@ -178,6 +228,7 @@ export function ConfirmPage() {
       {error ? (
         <div style={FORM}>
           <Heading title="That link didn't work" sub={error} />
+          {link?.type === 'email' && !session && <p style={{ margin: 0, fontSize: 14, color: SUB }}>If you already confirmed, sign in. If not, signing in lets you send a new link.</p>}
           {link?.type === 'recovery' && <p style={{ margin: 0, fontSize: 14, color: SUB }}>Ask for a new one from Forgot password on the sign-in page.</p>}
           <LinkButton onClick={() => router.replace(session ? '/' : '/sign-in')}>{session ? 'Go to the app' : 'Go to sign in'}</LinkButton>
         </div>

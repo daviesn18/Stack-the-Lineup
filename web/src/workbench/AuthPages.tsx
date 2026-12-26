@@ -1,11 +1,13 @@
-// Android: sign in with Apple, Google or email, and reset a password. The web
-// uses AuthPages.web.tsx.
+// Android: sign in with Apple, Google or email, make an account with an email,
+// and reset a password. The web uses AuthPages.web.tsx.
 
 import { useState } from 'react';
 import { ActivityIndicator, Image, Pressable, StyleSheet, View } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 
 import { useAuth } from '@/data/auth';
+import { authMessage } from '@/data/authMessage';
+import { createAccount, MIN_PASSWORD, resendConfirmation, signInWithEmail } from '@/data/emailAccount';
 import { continueWith, type Provider } from '@/data/oauth';
 import { supabase } from '@/data/supabase';
 import { Body, Button, Card, Field, Notice, Page, Title, usePalette } from '@/ui/kit';
@@ -13,8 +15,10 @@ import { Text } from '@/ui/text';
 
 import { oauthMessage } from './oauthMessage';
 
-export function SignInPage({ intro }: { intro?: { title: string; text: string } }) {
+/** `joining`: signing in on the way to a team invite. It opens on Create account, as the iPhone does. */
+export function SignInPage({ joining = false }: { joining?: boolean }) {
   const c = usePalette();
+  const [mode, setMode] = useState<'signIn' | 'create' | 'confirm'>(joining ? 'create' : 'signIn');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
@@ -22,6 +26,9 @@ export function SignInPage({ intro }: { intro?: { title: string; text: string } 
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
   const waiting = busy || provider !== null;
+  const creating = mode === 'create';
+  const ready = !!email.trim() && (creating ? password.length >= MIN_PASSWORD : !!password);
+  const go = (m: typeof mode) => { setMode(m); setError(null); setInfo(null); };
 
   async function withProvider(p: Provider) {
     setProvider(p); setError(null); setInfo(null);
@@ -34,16 +41,23 @@ export function SignInPage({ intro }: { intro?: { title: string; text: string } 
     }
   }
 
-  async function signIn() {
-    if (!email.trim() || !password || waiting) return;
+  async function submit() {
+    if (!ready || waiting) return;
     setBusy(true); setError(null); setInfo(null);
-    const { error } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
+    const result = await (creating ? createAccount : signInWithEmail)(email, password);
     setBusy(false);
-    if (error) {
-      setError(error.message === 'Invalid login credentials'
-        ? "That email and password don't match. Check both, or reset your password below."
-        : error.message);
+    if (result.kind === 'failed') setError(result.message);
+    else if (result.kind === 'confirm') {
+      if (mode === 'confirm') setError("Your email isn't confirmed yet. Open the link we sent you, then try again.");
+      else go('confirm');
     }
+  }
+
+  async function resend() {
+    setBusy(true); setError(null); setInfo(null);
+    const failure = await resendConfirmation(email);
+    setBusy(false);
+    if (failure) setError(failure); else setInfo('Sent. It can take a minute to arrive.');
   }
 
   async function resetPassword() {
@@ -52,16 +66,39 @@ export function SignInPage({ intro }: { intro?: { title: string; text: string } 
     // The emailed link opens the web, where the new password is chosen.
     const { error } = await supabase.auth.resetPasswordForEmail(email.trim());
     setBusy(false);
-    if (error) setError(error.message);
+    if (error) setError(authMessage(error));
     else setInfo(`If ${email.trim()} has an account, a reset link is on its way. Choose the new password on the web, then sign in here.`);
+  }
+
+  if (mode === 'confirm') {
+    // The link opens the browser. The email and password wait here, so coming back is one tap.
+    return (
+      <Page width={440}>
+        <Title>Check your email</Title>
+        <Body muted>
+          {`Open the link we sent to ${email.trim()} to confirm your account, then come back here and sign in.${joining ? " You'll join the team as soon as you confirm." : ''}`}
+        </Body>
+        {error && <Notice kind="error">{error}</Notice>}
+        {info && <Notice>{info}</Notice>}
+        <Button title="I've confirmed, sign in" onPress={() => void submit()} busy={busy} disabled={waiting} />
+        <Button title="Send the email again" kind="secondary" onPress={() => void resend()} disabled={waiting} />
+        <Button title="Back to sign in" kind="secondary" onPress={() => go('signIn')} disabled={waiting} />
+        <Body muted style={styles.footer}>
+          Nothing there? Check your spam folder. If you already have an account with this email, no link is sent: go back and sign in, or reset your password.
+        </Body>
+      </Page>
+    );
   }
 
   return (
     <Page width={440}>
       <View style={styles.brand}>
         <Image source={require('@/assets/images/icon.png')} style={styles.logo} accessibilityIgnoresInvertColors />
-        <Title>{intro?.title ?? 'Stack the Lineup'}</Title>
-        <Body muted style={intro && { textAlign: 'center' }}>{intro?.text ?? 'Fair lineups in minutes.'}</Body>
+        <Title>{joining ? (creating ? 'Make a free account to join' : 'Sign in to join') : creating ? 'Create your account' : 'Stack the Lineup'}</Title>
+        <Body muted style={{ textAlign: 'center' }}>
+          {joining ? "A head coach invited you to their team. You'll join as soon as you're in."
+            : creating ? "It's free, and works on Android, iPhone and the web." : 'Fair lineups in minutes.'}
+        </Body>
       </View>
       <View style={{ gap: 10 }}>
         <ProviderButton provider="google" busy={provider === 'google'} disabled={waiting} onPress={() => void withProvider('google')} />
@@ -75,16 +112,16 @@ export function SignInPage({ intro }: { intro?: { title: string; text: string } 
       <Card>
         <Field label="Email" value={email} onChangeText={setEmail} autoComplete="email" keyboardType="email-address"
           autoCapitalize="none" autoCorrect={false} />
-        <Field label="Password" value={password} onChangeText={setPassword} secureTextEntry autoComplete="current-password"
-          onSubmitEditing={() => void signIn()} />
-        <Button title="Sign in" onPress={() => void signIn()} busy={busy} disabled={!email.trim() || !password || waiting} />
-        <Button title="Forgot password" kind="secondary" onPress={() => void resetPassword()} disabled={waiting} />
+        <Field key={mode} label={creating ? `Password (at least ${MIN_PASSWORD} characters)` : 'Password'} value={password} onChangeText={setPassword}
+          secureTextEntry autoComplete={creating ? 'new-password' : 'current-password'} onSubmitEditing={() => void submit()} />
+        <Button title={creating ? 'Create account' : 'Sign in'} onPress={() => void submit()} busy={busy} disabled={!ready || waiting} />
+        {!creating && <Button title="Forgot password" kind="secondary" onPress={() => void resetPassword()} disabled={waiting} />}
       </Card>
       {error && <Notice kind="error">{error}</Notice>}
       {info && <Notice>{info}</Notice>}
-      <Body muted style={styles.footer}>
-        New here? Continue with Google or Apple to make a free account. Already coach on iPhone or the web? Sign in the same way to see your teams.
-      </Body>
+      <Button title={creating ? 'I already have an account' : 'Create an account'} kind="secondary"
+        onPress={() => go(creating ? 'signIn' : 'create')} disabled={waiting} />
+      <Body muted style={styles.footer}>Already coach on iPhone or the web? Sign in the same way to see your teams.</Body>
     </Page>
   );
 }

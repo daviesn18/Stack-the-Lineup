@@ -29,7 +29,7 @@ export function JoinPage({ token: raw }: { token: string | undefined }) {
   if (session === undefined) return <Loading />;
   if (!token) return <Invalid />;
   if (!session) {
-    return <SignInPage intro={{ title: 'Sign in to join', text: "A head coach invited you to their team. You'll join as soon as you're signed in." }} />;
+    return <SignInPage joining />;
   }
   return <SignedIn key={token} token={token} defaultName={accountName(session.user.user_metadata)} auto={isHandedOff(token) || signedOutHere} />;
 }
