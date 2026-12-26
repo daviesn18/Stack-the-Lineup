@@ -28,6 +28,14 @@ const rulesOff = (c: FairPlayConfig): FairPlayConfig => ({
   catcherToPitcherThreshold: 0, pitcherToCatcherThreshold: 0,
 });
 
+/**
+ * The coach's own values while fair play is paused, or undefined when it isn't.
+ * A rule that's on outranks saved values: an iPhone can turn rules back on and
+ * leave pausedRules behind. Same rule as iOS FairPlayConfig.hasRuleOn.
+ */
+const pausedValues = (c: FairPlayConfig): FairPlayConfig['pausedRules'] =>
+  RULE_KEYS.some((k) => c[k]) ? undefined : c.pausedRules;
+
 type Num = number | '';
 export interface BracketRow { bracket: PitchingAgeBracket; max: Num; t: [Num, Num, Num, Num] }
 
@@ -50,15 +58,16 @@ export interface SettingsDraft {
 
 export function draftFromTeam(team: TeamInfo): SettingsDraft {
   const c = team.fairPlayConfig;
-  const { pausedRules, ...live } = c;
+  const { pausedRules: _, ...live } = c;
+  const paused = pausedValues(c);
   const p = team.pitchingConfig;
   return {
     name: team.name,
     coach: team.coachName,
     color: team.colorHex.toUpperCase(),
     gameLen: team.gameInningCount,
-    fp: !pausedRules,
-    fair: pausedRules ? { ...live, ...pausedRules } : live,
+    fp: !paused,
+    fair: paused ? { ...live, ...paused } : live,
     pc: p.rulesEnabled,
     cap: p.weeklyLimitEnabled,
     capN: p.weeklyLimit || 100,

@@ -324,6 +324,15 @@ nonisolated struct FairPlayConfig: Codable, Sendable {
     /// used for rule presets in v2.5.
     var leagueRuleset: LeagueRuleset = .custom
 
+    /// Whether any rule the web's pause turns off is on. The positions on the
+    /// field (pitcher, catcher, outfielders) don't count: a pause leaves them
+    /// alone. Same list as RULE_KEYS in web/src/workbench/teamSettings.ts.
+    var hasRuleOn: Bool {
+        noConsecutiveBench || noConsecutivePosition || equalBenchTime || noRepeatPositions
+            || minimumFieldingInnings > 0 || minimumInfieldInnings > 0 || minimumOutfieldInnings > 0
+            || catcherToPitcherThreshold > 0 || pitcherToCatcherThreshold > 0
+    }
+
     // Safe decode: any missing key falls back to its default so adding
     // new fields in future versions never breaks existing saved configs.
     init(
