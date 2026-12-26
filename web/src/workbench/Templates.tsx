@@ -11,7 +11,7 @@ import { activeFieldPositions } from '@/core/fairPlay';
 import { shortName } from '@/core/lineupOps';
 import type { Lineup, LineupTemplate } from '@/core/model';
 import {
-  cellKey, filledCells, holderAt, lineupHasContent, locksFromCells, lockSummary, sortTemplates, type Cell,
+  cellKey, defaultTemplateHelp, filledCells, holderAt, lineupHasContent, locksFromCells, lockSummary, overwriteMessage, sortTemplates, type Cell,
 } from '@/core/templates';
 import { canChangeSettings, canEdit, ownerDisplayName } from '@/data/sharing';
 import { useTeam } from '@/data/teamStore';
@@ -138,18 +138,6 @@ function ApplyTemplateDialog({ onClose }: { onClose(): void }) {
   );
 }
 
-/** iOS TemplatePickerView.overwriteMessage: names what applying wipes. */
-function overwriteMessage(l: Lineup, name: string): string {
-  const hasPositions = l.innings.some((inn) => Object.values(inn.assignments).some((p) => p !== 'Bench' && p !== 'ABS'));
-  const existing = hasPositions
-    ? 'Your current game already has a batting order and players assigned to positions.'
-    : 'Your current game already has a batting order.';
-  const replaced = hasPositions
-    ? `Applying “${name}” clears every position you've assigned and replaces the batting order.`
-    : `Applying “${name}” replaces it.`;
-  return `${existing} ${replaced} Only the template's locked assignments are filled in. The rest of the field is unassigned.`;
-}
-
 function Badge({ color, icon, children }: { color: string; icon?: string; children: string }) {
   return (
     <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '2px 8px', borderRadius: 999, fontSize: 11, fontWeight: 600, color, background: `color-mix(in srgb, ${color} 12%, transparent)` }}>
@@ -245,11 +233,7 @@ export function SaveTemplateDialog({ source, initialName = '', lockAll = false, 
     onSaved?.();
   };
 
-  const defaultHelp = !locked.size ? 'Lock at least one cell below to use this template for every new game.'
-    : !makeDefault ? 'Fills in these locked assignments whenever you start a new game. You can still change any of them game by game.'
-      : currentDefault && currentDefault.name !== name.trim()
-        ? `These locked assignments will fill in automatically when you start a new game, replacing “${currentDefault.name}” as your default template.`
-        : 'These locked assignments will fill in automatically when you start a new game. Your batting order carries over from the previous game as usual.';
+  const defaultHelp = defaultTemplateHelp(locked.size, makeDefault, currentDefault?.name, name.trim());
 
   return (
     <Dialog title="Save as template" subtitle={lockAll ? 'From an archived game' : 'From this game'} onClose={onClose} width={Math.min(980, 300 + innings * 76)}

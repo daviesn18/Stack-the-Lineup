@@ -5,36 +5,15 @@
 import { useMemo } from 'react';
 
 import { shortName } from '@/core/lineupOps';
-import { isInfield, isOutfield, type FieldPosition, type GameLog, type Player } from '@/core/model';
 
 import { GameLogDetail, gameTitle } from './GameLogDetail';
 import { Icon } from './Icon';
 import { LockedPanel, useGate } from './pro';
+import { seasonTotals } from './season';
 import { useWorkbench } from './state';
 import { C, TIER_STYLE } from './theme';
 import { PageHeader } from './Shell';
 import { card, Segmented } from './ui';
-
-/** The innings actually played in an archived game. */
-const playedInnings = (g: GameLog) => g.innings.slice(0, g.inningsPlayed || g.innings.length);
-
-export function seasonTotals(players: Player[], logs: GameLog[]) {
-  const out = new Map<string, { infield: number; outfield: number; bench: number; played: Set<FieldPosition> }>();
-  for (const p of players) out.set(p.id, { infield: 0, outfield: 0, bench: 0, played: new Set() });
-  for (const g of logs) {
-    for (const inn of playedInnings(g)) {
-      for (const [pid, pos] of Object.entries(inn.assignments)) {
-        const t = out.get(pid);
-        if (!t) continue;
-        if (isInfield(pos)) t.infield++;
-        else if (isOutfield(pos)) t.outfield++;
-        else if (pos === 'Bench') t.bench++;
-        t.played.add(pos);
-      }
-    }
-  }
-  return out;
-}
 
 export function HistoryScreen() {
   const w = useWorkbench();

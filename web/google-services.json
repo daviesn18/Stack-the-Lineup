@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "470046758815",
+    "project_id": "stack-the-lineup-f78d8",
+    "storage_bucket": "stack-the-lineup-f78d8.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:470046758815:android:3fb53796f62e3b4aa14faa",
+        "android_client_info": {
+          "package_name": "com.stackthelineup.app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyC4E4bEC2Xh2HCaUmd55j_0u9_TsAHsbr4"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

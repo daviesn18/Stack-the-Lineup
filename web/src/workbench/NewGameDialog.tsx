@@ -15,20 +15,11 @@ import {
   dateValue, DateTimeInputs, Dialog, fromInputs, Group, Row, Stepper, TextInput, timeValue, Toggle,
 } from './controls';
 import { gameWhen } from './gameStatus';
-import { countsToSave, MAX_PITCHES, overLimit, PitchCountList, type Counts } from './PitchCounts';
+import { PitchCountList } from './PitchCounts';
 import { LockBadge, useGate } from './pro';
+import { countsToSave, defaultNextDate, MAX_PITCHES, overLimit, type Counts } from './season';
 import { PrimaryButton, SecondaryButton, SUB } from './Shell';
 import { useWorkbench } from './state';
-
-const WEEK = 7 * 86_400_000;
-
-/** A week after this game (or after today, if this game is past), at the same time of day. */
-function defaultNextDate(current: Date): Date {
-  const base = current.getTime() > Date.now() ? new Date(current) : new Date();
-  const d = new Date(base.getTime() + WEEK);
-  d.setHours(current.getHours(), current.getMinutes(), 0, 0);
-  return d;
-}
 
 export function NewGameDialog() {
   const w = useWorkbench();

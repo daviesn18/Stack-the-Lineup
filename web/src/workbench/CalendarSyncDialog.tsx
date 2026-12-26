@@ -9,6 +9,7 @@ import { useTeam } from '@/data/teamStore';
 
 import { Dialog, Group } from './controls';
 import { plural } from './gameStatus';
+import { importedMessage, syncedMessage } from './season';
 import { PrimaryButton, SecondaryButton, SUB } from './Shell';
 import { useWorkbench } from './state';
 import { C } from './theme';
@@ -19,18 +20,6 @@ const STEPS = [
   'Tap Copy Calendar Link.',
   'Paste the link below.',
 ];
-
-export function syncedMessage(r: { added: number; updated: number }) {
-  if (!r.added && !r.updated) return 'Your schedule is up to date.';
-  const parts = [r.added && `${plural(r.added, 'new game')}`, r.updated && `${r.updated} updated`].filter(Boolean);
-  return `Schedule synced: ${parts.join(', ')}.`;
-}
-
-/** After an .ics file, which has nothing to stay in sync with. */
-export function importedMessage(r: { added: number; updated: number }) {
-  if (!r.added && !r.updated) return 'Those games are already in your schedule.';
-  return [r.added && `Added ${plural(r.added, 'game')}`, r.updated && `${r.added ? 'updated' : 'Updated'} ${r.updated}`].filter(Boolean).join(', ');
-}
 
 export function CalendarSyncDialog({ onClose }: { onClose(): void }) {
   const w = useWorkbench();
