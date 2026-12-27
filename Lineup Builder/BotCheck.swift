@@ -8,6 +8,7 @@
 //  don't need it.
 //
 
+import Combine
 import SwiftUI
 import WebKit
 
