@@ -3,8 +3,8 @@
 // opens the app instead (apple-app-site-association); everywhere else it lands
 // here.
 //
-// Joining needs an account, so a signed-out coach signs in (or makes one with
-// Apple or Google) first, on this page. The invite waits (data/pendingInvite)
+// Joining needs an account, so a signed-out coach makes one or signs in first,
+// on this page. The invite waits (data/pendingInvite)
 // until they're in, and then they join straight away and the team opens, with
 // no second click and without opening the link again. A coach who was already
 // signed in sees who invited them to which team and what they'll be able to
@@ -45,11 +45,7 @@ export function JoinPage({ token: raw }: { token: string | undefined }) {
 
   if (session === undefined) return null;
   if (!session) {
-    return token ? (
-      <SignInPage
-        intro={{ title: 'Make a free account to join', sub: "A head coach invited you to their team. Continue with Apple or Google to make an account, or sign in if you have one. You'll join as soon as you're in." }}
-        footer="Your account works on the web, iPhone and iPad." />
-    ) : <AppFrameless><Invalid /></AppFrameless>;
+    return token ? <SignInPage joining /> : <AppFrameless><Invalid /></AppFrameless>;
   }
   return (
     <AppFrame width={560}>

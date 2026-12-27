@@ -2,9 +2,10 @@
 // here until they are, so they join without opening the link again:
 //
 //   * Apple and Google sign-in leave the page and come back to the site's root.
-//   * An email sign-up made on the iPhone confirms in a new browser tab; that
-//     account carries the token itself (user metadata `pending_invite`, see
-//     iOS PendingInvite), read by `inviteFromAccount`.
+//   * An email sign-up confirms from a link that can open in any browser, so
+//     the account carries the token itself (user metadata `pending_invite`,
+//     set by emailAccount here and PendingInvite on iOS), read by
+//     `inviteFromAccount`.
 //
 // Kept in localStorage (new tabs see it) for 30 days. The team list hands the
 // token to /join (handOffInvite), which joins straight away.
@@ -21,10 +22,15 @@ export function rememberInvite(token: string, now = Date.now()) {
 
 /** The waiting token, once: reading it clears it. Null when there's none or it's older than 30 days. */
 export function takeInvite(now = Date.now()): string | null {
+  const token = waitingInvite(now);
+  try { store()?.removeItem(KEY); } catch { /* nothing to clear */ }
+  return token;
+}
+
+/** The waiting token, left where it is. */
+export function waitingInvite(now = Date.now()): string | null {
   try {
-    const s = store();
-    const raw = s?.getItem(KEY) ?? null;
-    s?.removeItem(KEY);
+    const raw = store()?.getItem(KEY) ?? null;
     if (!raw) return null;
     const saved = JSON.parse(raw) as { token?: unknown; savedAt?: unknown };
     if (typeof saved.token !== 'string' || typeof saved.savedAt !== 'number') return null;
