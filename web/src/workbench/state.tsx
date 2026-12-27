@@ -27,7 +27,7 @@ export type HistView = 'players' | 'games' | 'team';
 export interface PickerState { inning: number; pos: FieldPosition; x: number; y: number }
 export interface MenuState { pid: string; inning: number; x: number; y: number }
 /** `revision`: the lineupRevision its `before` belongs to. */
-export interface ToastState { id: number; text: string; before: Lineup | null; revision: number }
+export interface ToastState { id: number; text: string; before: Lineup | null; revision: number; /** Auto-Fill left spots open; its notes on Defense say why. */ explained?: boolean }
 type DragSource = { pid: string; from: 'cell' | 'order' };
 /** How a position was set, counted for analytics (see lineup.finalized). */
 export type AssignVia = 'drag' | 'picker' | 'menu' | 'key';
@@ -169,9 +169,9 @@ export function WorkbenchProvider({ children }: { children: ReactNode }) {
 
   const closeOverlays = useCallback(() => { setPicker(null); setMenu(null); }, []);
 
-  const showToast = useCallback((text: string, before: Lineup | null = null, ms = 5000) => {
+  const showToast = useCallback((text: string, before: Lineup | null = null, ms = 5000, explained = false) => {
     if (toastTimer.current) clearTimeout(toastTimer.current);
-    setToast({ id: Date.now(), text, before, revision: lineupRevision });
+    setToast({ id: Date.now(), text, before, revision: lineupRevision, explained });
     toastTimer.current = setTimeout(() => setToast(null), ms);
   }, [lineupRevision]);
 
@@ -212,11 +212,14 @@ export function WorkbenchProvider({ children }: { children: ReactNode }) {
     }
     signal('autofill.used', { mode: scope.kind === 'inning' ? 'inning' : 'range', filledCount: outcome.filledCount, unfilledCount: outcome.unfilledCount });
     if (outcome.filledCount === 0) {
-      showToast(outcome.unfilledCount ? 'No open spots could be filled' : `Nothing to fill: every position is covered in ${scopeLabel(scope)}`);
+      if (outcome.unfilledCount) showToast('No open spots could be filled', null, 10_000, true);
+      else showToast(`Nothing to fill: every position is covered in ${scopeLabel(scope)}`);
       return;
     }
     // 10s, as on iOS: a whole-game fill is the edit most worth a second look.
-    edit(() => outcome.lineup, done ?? outcome.undoMessage, 10_000);
+    const did = done ?? outcome.undoMessage;
+    editLineup(() => outcome.lineup);
+    showToast(outcome.openSummary ? `${did}. ${outcome.openSummary}` : did, lineup, 10_000, !!outcome.openSummary);
   };
 
   const wb: Workbench = {

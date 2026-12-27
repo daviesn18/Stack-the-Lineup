@@ -222,6 +222,14 @@ export const sortBrackets = (rows: BracketRow[]) =>
 
 export const littleLeagueRows = (): BracketRow[] => BRACKETS.map((b) => rowFromLimits(b, LITTLE_LEAGUE_PRESET[b]));
 
+/** Who the pitch count rules keep off the mound for want of a league age, or null. */
+export function missingAgesNote(players: Player[]): string | null {
+  const n = players.filter((p) => p.leagueAge === undefined).length;
+  if (!n) return null;
+  if (n === players.length) return "No players have a league age yet, so Auto-Fill can't choose a pitcher.";
+  return `${n} ${n === 1 ? 'player has' : 'players have'} no league age, so Auto-Fill won't have ${n === 1 ? 'them' : 'any of them'} pitch.`;
+}
+
 /** The bracket most of the roster's league ages fall in. */
 export function teamBracket(players: Player[]): PitchingAgeBracket | undefined {
   const n = new Map<PitchingAgeBracket, number>();

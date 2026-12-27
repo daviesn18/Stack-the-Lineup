@@ -24,7 +24,7 @@ import {
 import { PageHeader, SUB } from './Shell';
 import { useWorkbench, type SettingsSection as Section } from './state';
 import {
-  changeCount, clampToGame, draftFromTeam, draftProblems, littleLeagueRows, nextBracket, railStatus, resetFairPlay,
+  changeCount, clampToGame, draftFromTeam, draftProblems, littleLeagueRows, missingAgesNote, nextBracket, railStatus, resetFairPlay,
   sortBrackets, teamBracket, teamFromDraft, tierCells, type BracketRow, type SettingsDraft,
 } from './teamSettings';
 import { C } from './theme';
@@ -287,6 +287,20 @@ function FairSection({ d, set }: SectionProps) {
 
 // MARK: - Pitching
 
+/** Pitch limits go by age, so without one a player can't be cleared to pitch. */
+function MissingAges() {
+  const w = useWorkbench();
+  const text = missingAgesNote(w.players);
+  if (!text) return null;
+  return (
+    <div role="status" style={{ display: 'flex', alignItems: 'center', gap: 12, borderRadius: 12, padding: '12px 18px', background: 'rgba(255,149,0,0.10)', fontSize: 14, lineHeight: 1.4 }}>
+      <Icon name="exclamationmark.triangle.fill" size={18} color={C.orange} />
+      <span style={{ flex: 1 }}>{text}</span>
+      <button className="h-link" onClick={() => w.go('roster')} style={{ color: C.blue, fontWeight: 500, whiteSpace: 'nowrap' }}>Add ages on Roster</button>
+    </div>
+  );
+}
+
 function PitchSection({ d, set }: SectionProps) {
   const w = useWorkbench();
   const mine = useMemo(() => teamBracket(w.players), [w.players]);
@@ -296,6 +310,7 @@ function PitchSection({ d, set }: SectionProps) {
     <>
       <Heading title="Pitching" sub="Pitch counts from archived games set each pitcher's rest days." />
       <Master label="Pitch count rules" help="The lineup warns you when a pitcher still needs rest." on={d.pc} onChange={() => set({ pc: !d.pc })} />
+      {d.pc && <MissingAges />}
       <Fade on={d.pc}>
         <Group label="Weekly cap">
           <Row label="Weekly pitch cap">

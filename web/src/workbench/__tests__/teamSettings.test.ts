@@ -3,7 +3,7 @@ import { applyLittleLeaguePreset } from '@/core/pitching';
 import type { TeamInfo } from '@/data/teamStore';
 
 import {
-  changeCount, clampToGame, draftFromTeam, draftProblems, nextBracket, railStatus, rulesOn, teamFromDraft, tierCells,
+  missingAgesNote, changeCount, clampToGame, draftFromTeam, draftProblems, nextBracket, railStatus, rulesOn, teamFromDraft, tierCells,
   type BracketRow,
 } from '../teamSettings';
 
@@ -125,5 +125,18 @@ describe('age bracket table', () => {
     const d = draftFromTeam(t);
     const out = teamFromDraft(t, { ...d, brackets: [row(75, [21, 36, '', ''])] });
     expect(out.pitchingConfig.ageLimits).toEqual({ '9-10': { dailyMax: 75, restDay1Min: 21, restDay2Min: 36 } });
+  });
+});
+
+describe('missingAgesNote', () => {
+  const player = (leagueAge?: number) => ({ id: String(leagueAge), firstName: 'A', lastName: 'B', number: '', positionPreferences: {}, leagueAge });
+  it('is silent with no players, or when everyone has an age', () => {
+    expect(missingAgesNote([])).toBeNull();
+    expect(missingAgesNote([player(10)])).toBeNull();
+  });
+  it('says who is left out', () => {
+    expect(missingAgesNote([player(), player()])).toMatch(/^No players have a league age/);
+    expect(missingAgesNote([player(10), player()])).toMatch(/^1 player has no league age/);
+    expect(missingAgesNote([player(10), player(), player()])).toMatch(/^2 players have no league age/);
   });
 });
