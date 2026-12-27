@@ -7,7 +7,7 @@
 // SITE_KEY is public. The secret key goes in Supabase, never in the repo.
 // Empty: no check runs and the apps send no token.
 (function () {
-  var SITE_KEY = '';
+  var SITE_KEY = '0x4AAAAAAHDbYV9uBQ02cWFr';
   var API = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
   var GIVE_UP_MS = 15000;
   var loading = null;
