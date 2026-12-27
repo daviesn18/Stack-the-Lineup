@@ -7,6 +7,7 @@ export function authMessage({ message, code }: { message: string; code?: string 
   if (code === 'signup_disabled' || code === 'email_provider_disabled' || /signups? (are )?(not allowed|disabled)/i.test(message)) {
     return "New accounts aren't open right now. Sign in with an account you already have.";
   }
+  if (code === 'captcha_failed' || /captcha/i.test(message)) return "We couldn't check that you're not a bot. Check your connection and try again.";
   if (/already registered/i.test(message)) return "There's already an account with that email. Sign in instead, or reset your password.";
   if (/password should be at least/i.test(message)) return 'Choose a longer password: at least 8 characters.';
   if (code === 'weak_password' || /weak/i.test(message)) return 'That password is too easy to guess. Choose a different one.';

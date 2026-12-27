@@ -186,6 +186,7 @@ struct SignInView: View {
     @State private var error: String?
     @State private var notice: String?
     @State private var appleNonce = ""
+    @StateObject private var botCheck = BotCheck()
     @FocusState private var focused: Field?
     private enum Field { case email, password }
 
@@ -311,6 +312,8 @@ struct SignInView: View {
                     .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 10))
             }
 
+            BotCheckView(check: botCheck)
+
             Button(action: submit) {
                 Group {
                     if busy { ProgressView().tint(.white) }
@@ -356,10 +359,10 @@ struct SignInView: View {
         let password = password
         switch mode {
         case .signIn:
-            run { try await account.signIn(email: email, password: password) }
+            run { try await account.signIn(email: email, password: password, botCheck: botCheck.token()) }
         case .create:
             run {
-                if try await !account.signUp(email: email, password: password, invite: invite) {
+                if try await !account.signUp(email: email, password: password, invite: invite, botCheck: botCheck.token()) {
                     notice = invite == nil
                         ? "Check your email to confirm your account, then sign in here."
                         : "Check your email to confirm your account, then sign in here. You'll join the team as soon as you do."
@@ -368,7 +371,7 @@ struct SignInView: View {
             }
         case .reset:
             run {
-                try await account.sendPasswordReset(email: email)
+                try await account.sendPasswordReset(email: email, botCheck: botCheck.token())
                 notice = "If \(email) has an account, a reset link is on its way. It opens in your browser."
                 mode = .signIn
             }

@@ -111,8 +111,9 @@ final class AccountManager: ObservableObject {
         Analytics.signal("account.signedIn", parameters: ["method": "google"])
     }
 
-    func signIn(email: String, password: String) async throws {
-        try await supabase.auth.signIn(email: email, password: password)
+    /// `botCheck`: the token from BotCheck, here and in the two below.
+    func signIn(email: String, password: String, botCheck: String?) async throws {
+        try await supabase.auth.signIn(email: email, password: password, captchaToken: botCheck)
         Analytics.signal("account.signedIn", parameters: ["method": "email"])
     }
 
@@ -120,16 +121,16 @@ final class AccountManager: ObservableObject {
     /// confirm their email first (the link opens the web app; then they sign in here).
     /// `invite`: a team invite the coach opened before making the account. It's
     /// kept on the account so they join wherever they confirm and sign in.
-    func signUp(email: String, password: String, invite: String? = nil) async throws -> Bool {
+    func signUp(email: String, password: String, invite: String? = nil, botCheck: String?) async throws -> Bool {
         let data: [String: AnyJSON]? = invite.map { [PendingInvite.metadataKey: .string($0)] }
-        let response = try await supabase.auth.signUp(email: email, password: password, data: data, redirectTo: SupabaseConfig.webAppURL)
+        let response = try await supabase.auth.signUp(email: email, password: password, data: data, redirectTo: SupabaseConfig.webAppURL, captchaToken: botCheck)
         Analytics.signal("account.signedUp", parameters: ["method": "email", "needsConfirmation": response.session == nil ? "true" : "false"])
         return response.session != nil
     }
 
     /// Emails a reset link; it opens the web app's Choose a password page.
-    func sendPasswordReset(email: String) async throws {
-        try await supabase.auth.resetPasswordForEmail(email, redirectTo: SupabaseConfig.webAppURL)
+    func sendPasswordReset(email: String, botCheck: String?) async throws {
+        try await supabase.auth.resetPasswordForEmail(email, redirectTo: SupabaseConfig.webAppURL, captchaToken: botCheck)
     }
 
     // MARK: - Sign out and delete

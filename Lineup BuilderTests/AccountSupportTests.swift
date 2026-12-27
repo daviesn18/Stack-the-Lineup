@@ -64,8 +64,17 @@ final class AccountSupportTests: XCTestCase {
         XCTAssertTrue(AuthErrorWording.message(for: "Email not confirmed")!.contains("Confirm your email"))
         XCTAssertTrue(AuthErrorWording.message(for: "Signups not allowed for this instance")!.contains("aren't open yet"))
         XCTAssertTrue(AuthErrorWording.message(for: "User already registered")!.contains("Sign in instead"))
+        XCTAssertTrue(AuthErrorWording.message(for: "captcha protection: request disallowed (no captcha_token found)")!.contains("not a bot"))
         XCTAssertTrue(AuthErrorWording.message(for: "Password should be at least 6 characters")!.contains("at least 8"))
         XCTAssertEqual(AuthErrorWording.message(for: "Something odd"), "Something went wrong: Something odd")
+    }
+
+    func testReadsWhatTheBotCheckPageSays() {
+        XCTAssertEqual(BotCheckMessage(#"{"type":"interactive"}"#), .interactive)
+        XCTAssertEqual(BotCheckMessage(#"{"type":"done","token":"tok"}"#), .done(token: "tok"))
+        XCTAssertEqual(BotCheckMessage(#"{"type":"done","token":null}"#), .done(token: nil))
+        XCTAssertNil(BotCheckMessage("hello"))
+        XCTAssertNil(BotCheckMessage(1))
     }
 
     func testCancellingSaysNothing() {

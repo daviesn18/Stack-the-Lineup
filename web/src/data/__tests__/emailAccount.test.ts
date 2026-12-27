@@ -38,5 +38,15 @@ test('signing in before confirming asks for the email link, other errors explain
 test('resending uses the sign-up email', async () => {
   auth.resend.mockResolvedValue({ error: null });
   expect(await resendConfirmation(' coach@example.com')).toBeNull();
-  expect(auth.resend).toHaveBeenCalledWith({ type: 'signup', email: 'coach@example.com' });
+  expect(auth.resend).toHaveBeenCalledWith({ type: 'signup', email: 'coach@example.com', options: {} });
+});
+
+test('the bot check goes with every email request', async () => {
+  auth.signUp.mockResolvedValue({ data: { user: {}, session: null }, error: null });
+  auth.signInWithPassword.mockResolvedValue({ error: null });
+  auth.resend.mockResolvedValue({ error: null });
+  await createAccount('c@example.com', 'longenough', 'tok');
+  await signInWithEmail('c@example.com', 'x', 'tok');
+  await resendConfirmation('c@example.com', 'tok');
+  for (const call of [auth.signUp, auth.signInWithPassword, auth.resend]) expect(call.mock.calls[0][0].options.captchaToken).toBe('tok');
 });
