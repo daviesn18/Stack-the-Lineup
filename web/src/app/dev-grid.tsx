@@ -1,15 +1,17 @@
 // Development-only preview of the workbench on the design handoff's made-up
 // team, held in memory (nothing is read from or written to Supabase). Renders
-// nothing in production builds.
+// nothing in production builds. /dev-grid?new=1 opens a brand-new, empty team.
 
+import { useLocalSearchParams } from 'expo-router';
 import { useMemo } from 'react';
 
 import { TeamProvider } from '@/data/teamStore';
-import { demoTeam } from '@/dev/demoTeam';
+import { demoTeam, newDemoTeam } from '@/dev/demoTeam';
 import { Workbench } from '@/workbench/Workbench';
 
 export default function DevGrid() {
-  const demo = useMemo(() => demoTeam(), []);
+  const isNew = useLocalSearchParams<{ new?: string }>().new === '1';
+  const demo = useMemo(() => (isNew ? newDemoTeam() : demoTeam()), [isNew]);
   if (!__DEV__) return null;
   return (
     <TeamProvider teamId="DEMO" demo={demo}>

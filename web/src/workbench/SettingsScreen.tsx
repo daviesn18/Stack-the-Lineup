@@ -22,14 +22,12 @@ import {
   CANVAS, ColorSwatches, Fade, GameLength, Group, HAIR, HeaderButton, Heading, Master, NumInput, Row, Seg, Stepper, TextInput, Toggle,
 } from './controls';
 import { PageHeader, SUB } from './Shell';
-import { useWorkbench } from './state';
+import { useWorkbench, type SettingsSection as Section } from './state';
 import {
   changeCount, clampToGame, draftFromTeam, draftProblems, littleLeagueRows, nextBracket, railStatus, resetFairPlay,
   sortBrackets, teamBracket, teamFromDraft, tierCells, type BracketRow, type SettingsDraft,
 } from './teamSettings';
 import { C } from './theme';
-
-type Section = 'team' | 'fair' | 'pitch' | 'coaches';
 
 const INFIELD = new Set<FieldPosition>(['P', 'C', '1B', '2B', 'SS', '3B']);
 const plural = (n: number, s: string) => `${n} ${s}${n === 1 ? '' : 's'}`;
@@ -39,7 +37,7 @@ export function SettingsScreen() {
   const { updateTeam } = useTeam();
   const saved = useMemo(() => draftFromTeam(w.team), [w.team]);
   const [draft, setDraft] = useState<SettingsDraft>(saved);
-  const [section, setSection] = useState<Section>('team');
+  const [section, setSection] = useState<Section>(w.settingsSection);
   const [confirmShorten, setConfirmShorten] = useState(false);
 
   // Merge 4: settings are the head coach's. Others see them, can't change them.

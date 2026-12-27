@@ -21,6 +21,7 @@ export type Screen = 'home' | 'game' | 'roster' | 'stats' | 'settings';
 /** Game prep: 1 Attendance, 2 Batting order, 3 Defense, 4 Review. */
 export type Step = 1 | 2 | 3 | 4;
 export type DefView = 'field' | 'grid' | 'pitching';
+export type SettingsSection = 'team' | 'fair' | 'pitch' | 'coaches';
 export type HistView = 'players' | 'games' | 'team';
 
 export interface PickerState { inning: number; pos: FieldPosition; x: number; y: number }
@@ -45,6 +46,8 @@ export interface Workbench extends TeamData {
   posOf(pid: string, inning: number): FieldPosition | undefined;
 
   screen: Screen; go(screen: Screen): void;
+  /** Team settings, opened at a section; plain go('settings') opens Team. */
+  settingsSection: SettingsSection; openSettings(section: SettingsSection): void;
   step: Step; goStep(step: Step): void;
   defView: DefView; setDefView(v: DefView): void;
   histView: HistView; setHistView(v: HistView): void;
@@ -113,6 +116,7 @@ export function WorkbenchProvider({ children }: { children: ReactNode }) {
   const { team, players, lineup, gameLogs } = data!;
 
   const [screen, setScreen] = useState<Screen>('home');
+  const [settingsSection, setSettingsSection] = useState<SettingsSection>('team');
   const [step, setStep] = useState<Step>(1);
   const [defView, setDefView] = useState<DefView>('field');
   const [histView, setHistView] = useState<HistView>('team');
@@ -187,7 +191,8 @@ export function WorkbenchProvider({ children }: { children: ReactNode }) {
     holder: (i, pos) => derived.holders[i]?.get(pos),
     posOf: (pid, i) => lineup.innings[i]?.assignments[pid],
 
-    screen, go: (s) => leave(() => { closeOverlays(); setGameLogId(null); setScreen(s); }),
+    screen, go: (s) => leave(() => { closeOverlays(); setGameLogId(null); setSettingsSection('team'); setScreen(s); }),
+    settingsSection, openSettings: (s) => leave(() => { closeOverlays(); setSettingsSection(s); setScreen('settings'); }),
     step, goStep: (n) => leave(() => { closeOverlays(); setScreen('game'); setStep(n); }),
     defView, setDefView: (v) => { closeOverlays(); setDefView(v); },
     histView, setHistView, gameLogId, openGameLog: setGameLogId, inning, setInning,

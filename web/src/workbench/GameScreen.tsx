@@ -47,7 +47,7 @@ export function GameScreen() {
   // Merge 4: on a shared team only the head coach finalizes (the server refuses anyone else).
   const waitingOn = isOwner(w.access) ? null : ownerDisplayName(w.access);
   const foot = {
-    1: st.here === st.total ? 'Everyone is coming' : `${st.here} of ${st.total} coming. Auto-Fill will fill the open spots.`,
+    1: st.total === 0 ? 'Add players to start your lineup' : st.here === st.total ? 'Everyone is coming' : `${st.here} of ${st.total} coming. Auto-Fill will fill the open spots.`,
     2: 'Batting order carries over to next week',
     3: !st.started ? 'Set positions, or let Auto-Fill do it' : st.fpOk ? `All ${n} innings pass fair play` : 'Fix the issues above, or continue anyway',
     4: st.finalized ? 'Finalized and ready to print.' : waitingOn ? `${waitingOn} finalizes the lineup. You can still print it.` : 'Finalizing locks the lineup. Any edit reopens it.',
@@ -112,8 +112,8 @@ export function GameScreen() {
 function StepBar() {
   const w = useWorkbench();
   const st = gameStatus(w);
-  const meta = [`${st.here} of ${st.total} coming`, plural(st.here, 'batter'), !st.started ? 'No positions yet' : st.fpOk ? 'Fair play OK' : plural(st.issueCount, 'issue'), st.finalized ? 'Finalized' : 'Not finalized'];
-  const done = [true, true, st.fpOk, st.finalized];
+  const meta = [st.attendanceMeta, st.battingMeta, !st.started ? 'No positions yet' : st.fpOk ? 'Fair play OK' : plural(st.issueCount, 'issue'), st.finalized ? 'Finalized' : 'Not finalized'];
+  const done = [st.peopleSet, st.peopleSet, st.fpOk, st.finalized];
   return (
     <nav aria-label="Game steps" style={{ height: 56, flexShrink: 0, borderBottom: `1px solid ${BORDER}`, padding: '0 24px', display: 'flex', alignItems: 'center', gap: 12 }}>
       {LABELS.map((label, k) => {
@@ -239,8 +239,8 @@ function Review({ print }: { print(kind: 'battingOrder' | 'coachesGuide', downlo
   const w = useWorkbench();
   const st = gameStatus(w);
   const rows: { label: string; meta: string; ok: boolean; todo?: boolean; step: Step }[] = [
-    { label: 'Attendance', meta: `${st.here} of ${st.total} coming`, ok: true, step: 1 },
-    { label: 'Batting order', meta: plural(st.here, 'batter'), ok: true, step: 2 },
+    { label: 'Attendance', meta: st.attendanceMeta, ok: st.peopleSet, todo: !st.peopleSet, step: 1 },
+    { label: 'Batting order', meta: st.battingMeta, ok: st.peopleSet, todo: !st.peopleSet, step: 2 },
     {
       label: 'Defense', ok: st.fpOk, todo: !st.started, step: 3,
       meta: !st.started ? 'No positions yet' : st.fpOk ? `All ${w.lineup.innings.length} innings pass fair play` : plural(st.issueCount, 'fair-play issue'),

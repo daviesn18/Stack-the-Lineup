@@ -34,6 +34,15 @@ const GRID: Record<string, string[]> = {
 
 const id = (key: string) => `00000000-0000-4000-8000-${key.split('').map((c) => c.charCodeAt(0).toString(16)).join('').padStart(12, '0')}`;
 
+/** A team just created on the web: no players, games or schedule (/dev-grid?new=1). */
+export function newDemoTeam(): TeamData {
+  const d = demoTeam();
+  return {
+    ...d, players: [], gameLogs: [], scheduledGames: [], currentGameId: undefined, savedGames: {}, templates: [],
+    lineup: { ...emptyLineup(7), id: 'DEMO-LINEUP', gameDate: d.lineup.gameDate, opponent: '' },
+  };
+}
+
 export function demoTeam(): TeamData {
   const players: Player[] = ROSTER.map(([key, first, last, num, age, prefs]) => ({
     id: id(key), firstName: first, lastName: last, number: num, leagueAge: age,
