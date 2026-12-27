@@ -14,7 +14,7 @@
 import { AutoFillParser, BENCH_PAIRING_CONFIRMATION, detectedPatternRules } from './autofillParser';
 import { fill } from './autofillEngine';
 import type { AutoFillResult, ConstraintSet, ConstraintTarget } from './autofillTypes';
-import type { FairPlayConfig, GameLog, Lineup, PitchingConfig, Player } from './model';
+import { POSITION_NAMES, type FairPlayConfig, type GameLog, type Lineup, type PitchingConfig, type Player } from './model';
 import { shortName } from './lineupOps';
 
 export type FillScope = { kind: 'inning'; inning: number } | { kind: 'through'; inning: number };
@@ -29,6 +29,8 @@ export interface AutoFillOutcome {
   promptUse: { constraintCount: number; benchPairing: boolean } | null;
   /** Why some slots stayed empty, or null. */
   incompleteMessage: string | null;
+  /** What stayed empty, short enough for the toast ("Pitcher is still open in 7 innings"), or null. */
+  openSummary: string | null;
   /** Parse misses and instruction notices, combined, or null. */
   noticeMessage: string | null;
   /** "Auto-filled 9 positions (inning 3)". */
@@ -86,9 +88,17 @@ export function runAutoFill(args: {
       ? { constraintCount: constraints.playerConstraints.length, benchPairing: constraints.patternRules.benchInConsecutivePairs }
       : null,
     incompleteMessage: incompleteMessage(result, scope.kind === 'through'),
+    openSummary: openSummary(result.unfilledSlots),
     noticeMessage: notice || null,
     undoMessage: `Auto-filled ${result.filledCount} ${noun} (${scopeLabel(scope)})`,
   };
+}
+
+export function openSummary(slots: AutoFillResult['unfilledSlots']): string | null {
+  if (!slots.length) return null;
+  if (new Set(slots.map((s) => s.position)).size > 1) return `${slots.length} spots are still open`;
+  const where = slots.length === 1 ? `inning ${slots[0].inningIndex + 1}` : `${slots.length} innings`;
+  return `${POSITION_NAMES[slots[0].position]} is still open in ${where}`;
 }
 
 export function incompleteMessage(result: AutoFillResult, multiInning: boolean): string | null {

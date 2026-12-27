@@ -38,7 +38,8 @@ const id = (key: string) => `00000000-0000-4000-8000-${key.split('').map((c) => 
 export function newDemoTeam(): TeamData {
   const d = demoTeam();
   return {
-    ...d, players: [], gameLogs: [], scheduledGames: [], currentGameId: undefined, savedGames: {}, templates: [],
+    ...d, team: { ...d.team, fairPlayConfig: defaultFairPlayConfig(), pitchingConfig: defaultPitchingConfig() },
+    players: [], gameLogs: [], scheduledGames: [], currentGameId: undefined, savedGames: {}, templates: [],
     lineup: { ...emptyLineup(7), id: 'DEMO-LINEUP', gameDate: d.lineup.gameDate, opponent: '' },
   };
 }
