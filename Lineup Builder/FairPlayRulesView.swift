@@ -19,31 +19,20 @@ struct FairPlayRulesView: View {
 
     let teamID: UUID
 
-    // Local working copy — only written back on Save
+    // Local working copy — only written back on Save. `config` holds the
+    // coach's own values whether or not the rules are on, the same as the
+    // web's settings draft; Save pauses them when `rulesEnabled` is off.
     @State private var config: FairPlayConfig = FairPlayConfig()
+    @State private var rulesEnabled = true
 
     /// The team's game length: no minimum or threshold can be longer.
     private var gameInnings: Int {
         store.teams.first(where: { $0.id == teamID })?.gameInningCount ?? 9
     }
 
+    /// The default rules for this team's game length, with its own positions.
     private var defaults: FairPlayConfig {
-        FairPlayConfig().limited(toInnings: gameInnings)
-    }
-
-    /// True when every rule is in its disabled/off state.
-    private var allRulesOff: Bool {
-        !config.noPitcher
-        && !config.noCatcher
-        && config.outfielderCount == 3
-        && !config.noConsecutiveBench
-        && !config.equalBenchTime
-        && !config.noRepeatPositions
-        && config.minimumFieldingInnings == 0
-        && config.minimumInfieldInnings == 0
-        && config.minimumOutfieldInnings == 0
-        && config.catcherToPitcherThreshold == 0
-        && config.pitcherToCatcherThreshold == 0
+        config.resetToDefaults().limited(toInnings: gameInnings)
     }
 
     // MARK: - Body
@@ -53,10 +42,14 @@ struct FairPlayRulesView: View {
             Form {
                 allRulesSection
                 positionRestrictionsSection
-                benchRulesSection
-                fieldingMinimumsSection
-                batteryRestrictionsSection
-                autoFillSection
+                Group {
+                    benchRulesSection
+                    fieldingMinimumsSection
+                    batteryRestrictionsSection
+                    autoFillSection
+                }
+                .disabled(!rulesEnabled)
+                .opacity(rulesEnabled ? 1 : 0.45)
                 resetSection
             }
             .navigationTitle("Fair Play Rules")
@@ -71,7 +64,9 @@ struct FairPlayRulesView: View {
             }
             .onAppear {
                 if let team = store.teams.first(where: { $0.id == teamID }) {
-                    config = team.fairPlayConfig.limited(toInnings: team.gameInningCount)
+                    let saved = team.fairPlayConfig.limited(toInnings: team.gameInningCount)
+                    rulesEnabled = saved.hasRuleOn
+                    config = saved.resumed()
                 }
             }
         }
@@ -81,33 +76,18 @@ struct FairPlayRulesView: View {
 
     private var allRulesSection: some View {
         Section {
-            Toggle(isOn: Binding(
-                get: { !allRulesOff },
+            Toggle("Fair Play Rules Enabled", isOn: Binding(
+                get: { rulesEnabled },
                 set: { enabled in
-                    if enabled {
-                        config = defaults
-                    } else {
-                        config = FairPlayConfig(
-                            noPitcher: false,
-                            noCatcher: false,
-                            outfielderCount: 3,
-                            noConsecutiveBench: false,
-                            noConsecutivePosition: false,
-                            equalBenchTime: false,
-                            noRepeatPositions: false,
-                            minimumFieldingInnings: 0,
-                            minimumInfieldInnings: 0,
-                            minimumOutfieldInnings: 0,
-                            catcherToPitcherThreshold: 0,
-                            pitcherToCatcherThreshold: 0
-                        )
+                    withAnimation {
+                        rulesEnabled = enabled
+                        // Nothing kept to go back to: start from the defaults.
+                        if enabled && !config.hasRuleOn { config = defaults }
                     }
                 }
-            )) {
-                Text("Fair Play Rules Enabled")
-            }
+            ))
         } footer: {
-            Text("Turn off to disable all fair play rules for this team. Individual rules can still be configured below.")
+            Text("Turn off to pause every rule below for this team. Your settings are kept for when you turn them back on.")
         }
     }
 
@@ -206,7 +186,10 @@ struct FairPlayRulesView: View {
     private var resetSection: some View {
         Section {
             Button(role: .destructive) {
-                withAnimation { config = defaults }
+                withAnimation {
+                    config = defaults
+                    rulesEnabled = true
+                }
             } label: {
                 HStack {
                     Spacer()
@@ -215,14 +198,14 @@ struct FairPlayRulesView: View {
                 }
             }
         } footer: {
-            Text("Defaults: No Back-to-Back Bench on, \(Plural.innings(defaults.minimumFieldingInnings)) fielded minimum, 1 infield and 1 outfield minimum, all other rules off.")
+            Text("Defaults: No Back-to-Back Bench on, \(Plural.innings(defaults.minimumFieldingInnings)) fielded minimum, 1 infield and 1 outfield minimum, all other rules off. Position restrictions stay as they are.")
         }
     }
 
     // MARK: - Save
 
     private func save() {
-        store.updateFairPlayConfig(config, for: teamID)
+        store.updateFairPlayConfig(rulesEnabled ? config : config.paused(), for: teamID)
         dismiss()
     }
 }
