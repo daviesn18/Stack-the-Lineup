@@ -15,8 +15,9 @@ import { CalendarSyncDialog } from './CalendarSyncDialog';
 import { GameModal } from './GameScreen';
 import { Icon } from './Icon';
 import { LockedPanel, useGate } from './pro';
-import { gameStatus, gameTitle, gameWhen, plural } from './gameStatus';
+import { gameStatus, gameTitle, gameWhen, needsSetup, plural } from './gameStatus';
 import { seasonTotals, STALE_MS } from './season';
+import { SetupCard } from './SetupCard';
 import { PageHeader, Pill, PrimaryButton, SecondaryButton, SUB, type PillKind } from './Shell';
 import { useWorkbench, type Step } from './state';
 import { badgeColor, C } from './theme';
@@ -34,8 +35,8 @@ export function HomeScreen() {
   const when = days === 0 ? 'Today' : days === 1 ? 'Tomorrow' : days > 1 ? `In ${days} days` : `${-days} day${days === -1 ? '' : 's'} ago`;
 
   const checklist: { label: string; meta: string; state: 'done' | 'warn' | 'todo'; cta: string; step: Step }[] = [
-    { label: 'Attendance', meta: `${st.here} of ${st.total} coming`, state: 'done', cta: 'Edit', step: 1 },
-    { label: 'Batting order', meta: `${plural(st.here, 'batter')}`, state: 'done', cta: 'Edit', step: 2 },
+    { label: 'Attendance', meta: st.attendanceMeta, state: st.peopleSet ? 'done' : 'todo', cta: st.peopleSet ? 'Edit' : 'Set', step: 1 },
+    { label: 'Batting order', meta: st.battingMeta, state: st.peopleSet ? 'done' : 'todo', cta: st.peopleSet ? 'Edit' : 'Set', step: 2 },
     {
       label: 'Defense', step: 3,
       meta: !st.started ? 'No positions yet' : st.fpOk ? `All ${w.lineup.innings.length} innings pass fair play` : plural(st.issueCount, 'fair-play issue'),
@@ -52,7 +53,7 @@ export function HomeScreen() {
       <div style={{ flex: 1, overflowY: 'auto', padding: 24 }}>
         <ArchiveNudge />
         <div style={{ display: 'grid', gridTemplateColumns: '1.3fr 1fr', gap: 16, alignItems: 'stretch' }}>
-          <section style={card} aria-label="Next game">
+          {needsSetup(w) ? <SetupCard /> : <section style={card} aria-label="Next game">
             <div style={{ display: 'flex', gap: 16 }}>
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div style={{ fontSize: 12, fontWeight: 600, letterSpacing: '0.04em', textTransform: 'uppercase', color: C.blue }}>Next game · {when}</div>
@@ -88,7 +89,7 @@ export function HomeScreen() {
               </button>
             ))}
             {detailsOpen && <GameModal onClose={() => setDetailsOpen(false)} />}
-          </section>
+          </section>}
 
           <section style={card} aria-label="Innings this season">
             <CardTitle right={plural(w.gameLogs.length, 'game')}>Innings this season</CardTitle>

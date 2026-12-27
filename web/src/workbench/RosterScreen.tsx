@@ -8,6 +8,7 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { isInfield, type FieldPosition, type HittingArchetype, type Player, type PositionPreferenceTier } from '@/core/model';
 import { matchKey, parseRosterCsv, ROSTER_CSV_ERRORS, type ImportedPlayer } from '@/core/rosterCsv';
 import { signal } from '@/data/analytics';
+import { canEdit } from '@/data/sharing';
 import { useTeam } from '@/data/teamStore';
 
 import { Field, Input } from './controls';
@@ -33,25 +34,11 @@ export function RosterScreen() {
   const [view, setView] = useState<View>('list');
   const [q, setQ] = useState('');
   const [importOpen, setImportOpen] = useState(false);
-  const [pasteOpen, setPasteOpen] = useState(false);
-  const [csv, setCsv] = useState<{ players: ImportedPlayer[] } | { error: string } | null>(null);
-  const file = useRef<HTMLInputElement>(null);
+  const roster = useRosterImport();
   const totals = useMemo(() => seasonTotals(w.players, w.gameLogs), [w.players, w.gameLogs]);
 
   const t = q.trim().toLowerCase();
   const shown = w.players.filter((p) => !t || `${p.firstName} ${p.lastName}`.toLowerCase().includes(t)).sort(byLastName);
-
-  const readCsv = (f: File) => {
-    signal('roster.import.started');
-    f.text().then((text) => {
-      const r = parseRosterCsv(text);
-      if (!r.ok) signal('roster.import.failed', { reason: r.error });
-      setCsv(r.ok ? { players: r.players } : { error: ROSTER_CSV_ERRORS[r.error] });
-    }, () => {
-      signal('roster.import.failed', { reason: 'read_error' });
-      setCsv({ error: "Couldn't read the file. It may be corrupted." });
-    });
-  };
 
   return (
     <div style={{ flex: 1, display: 'flex', flexDirection: 'column', minWidth: 0, background: '#fff' }}>
@@ -62,8 +49,8 @@ export function RosterScreen() {
           </SecondaryButton>
           {importOpen && (
             <ImportMenu onClose={() => setImportOpen(false)}
-              onPaste={() => { setImportOpen(false); setPasteOpen(true); }}
-              onCsv={() => { setImportOpen(false); file.current?.click(); }} />
+              onPaste={() => { setImportOpen(false); roster.paste(); }}
+              onCsv={() => { setImportOpen(false); roster.pickCsv(); }} />
           )}
         </span>
         <PrimaryButton icon="person.badge.plus" height={32} onClick={() => w.setPlayerModal({ id: 'new' })}>Add player</PrimaryButton>
@@ -71,8 +58,6 @@ export function RosterScreen() {
         <span style={{ fontSize: 15, fontWeight: 600 }}>Roster</span>
         <span style={{ fontSize: 14, color: SUB }}>{w.players.length} {w.players.length === 1 ? 'player' : 'players'}</span>
       </PageHeader>
-      <input ref={file} type="file" accept=".csv,text/csv" hidden
-        onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) readCsv(f); }} />
 
       <div style={{ padding: '16px 24px 12px', display: 'flex', alignItems: 'center', gap: 12, flexShrink: 0 }}>
         <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search players" aria-label="Search players" className="field"
@@ -93,13 +78,78 @@ export function RosterScreen() {
 
       <div style={{ flex: 1, overflowY: 'auto', padding: '0 24px 24px' }}>
         {view === 'list' ? <PlayersTable players={shown} totals={totals} /> : <PrefsMatrix players={shown} />}
-        {w.players.length === 0 && <p style={{ fontSize: 14, color: SUB }}>No players yet. Add them one at a time, or import a list.</p>}
+        {w.players.length === 0 && (canEdit(w.access) ? (
+          <div style={{ maxWidth: 620, margin: '32px auto 0' }}>
+            <h2 style={{ margin: '0 0 4px', fontSize: 20, fontWeight: 700 }}>Add your players</h2>
+            <p style={{ margin: '0 0 16px', fontSize: 14, color: SUB }}>Names are all you need to start. Jersey numbers and positions can come later.</p>
+            <AddPlayersOptions />
+          </div>
+        ) : <p style={{ fontSize: 14, color: SUB }}>No players yet.</p>)}
         {w.players.length > 0 && shown.length === 0 && <p style={{ fontSize: 14, color: SUB }}>No players match &quot;{q.trim()}&quot;.</p>}
       </div>
 
-      {pasteOpen && <PasteList onClose={() => setPasteOpen(false)} />}
-      {csv && <CsvImport result={csv} onClose={() => setCsv(null)} />}
+      {roster.dialogs}
     </div>
+  );
+}
+
+// MARK: - Adding players
+
+/** The two ways to bring in a whole roster. Render `dialogs` once wherever this is used. */
+function useRosterImport() {
+  const [pasteOpen, setPasteOpen] = useState(false);
+  const [csv, setCsv] = useState<{ players: ImportedPlayer[] } | { error: string } | null>(null);
+  const file = useRef<HTMLInputElement>(null);
+
+  const readCsv = (f: File) => {
+    signal('roster.import.started');
+    f.text().then((text) => {
+      const r = parseRosterCsv(text);
+      if (!r.ok) signal('roster.import.failed', { reason: r.error });
+      setCsv(r.ok ? { players: r.players } : { error: ROSTER_CSV_ERRORS[r.error] });
+    }, () => {
+      signal('roster.import.failed', { reason: 'read_error' });
+      setCsv({ error: "Couldn't read the file. It may be corrupted." });
+    });
+  };
+
+  return {
+    paste: () => setPasteOpen(true),
+    pickCsv: () => file.current?.click(),
+    dialogs: (
+      <>
+        <input ref={file} type="file" accept=".csv,text/csv" hidden
+          onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) readCsv(f); }} />
+        {pasteOpen && <PasteList onClose={() => setPasteOpen(false)} />}
+        {csv && <CsvImport result={csv} onClose={() => setCsv(null)} />}
+      </>
+    ),
+  };
+}
+
+/** Paste, import or type players in: on the empty Roster page and Home's setup steps. */
+export function AddPlayersOptions() {
+  const w = useWorkbench();
+  const roster = useRosterImport();
+  const options: [string, string, string, () => void][] = [
+    ['doc.text', 'Paste a list', 'One player per line', roster.paste],
+    ['square.and.arrow.down', 'Import from GameChanger', 'Upload the roster CSV', roster.pickCsv],
+    ['person.badge.plus', 'Add one at a time', 'Name, number, positions', () => w.setPlayerModal({ id: 'new' })],
+  ];
+  return (
+    <>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 10 }}>
+        {options.map(([icon, label, detail, onClick]) => (
+          <button key={label} className="h-card" onClick={onClick}
+            style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', padding: 14, borderRadius: 12, textAlign: 'left', background: '#fff', boxShadow: 'inset 0 0 0 1px rgba(60,60,67,0.16)' }}>
+            <Icon name={icon} size={18} color={C.blue} />
+            <span style={{ display: 'block', fontSize: 14, fontWeight: 600, marginTop: 8 }}>{label}</span>
+            <span style={{ display: 'block', fontSize: 12, color: SUB, marginTop: 2 }}>{detail}</span>
+          </button>
+        ))}
+      </div>
+      {roster.dialogs}
+    </>
   );
 }
 
