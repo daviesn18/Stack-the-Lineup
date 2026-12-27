@@ -12,10 +12,10 @@ import { canEdit } from '@/data/sharing';
 import { useTeam } from '@/data/teamStore';
 
 import { Field, Input } from './controls';
-import { seasonTotals } from './HistoryScreen';
 import { Icon } from './Icon';
 import { LockBadge, LockedPanel, useGate } from './pro';
 import { parseRosterList } from './rosterList';
+import { seasonTotals } from './season';
 import { BORDER, BORDER2, Kbd, PageHeader, PrimaryButton, SecondaryButton, SUB } from './Shell';
 import { useWorkbench } from './state';
 import { badgeColor, C, playerAvatar, TIER_STYLE } from './theme';

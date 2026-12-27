@@ -83,6 +83,11 @@ struct GameLogDetailView: View {
                 .padding(.horizontal)
                 .padding(.top)
 
+                // Recap: Pro, like the Siri version (GameRecapIntent)
+                if purchaseManager.isPro, let team = store.teams.first(where: { $0.id == store.activeTeamID }) {
+                    recapSection(GameRecapBuilder.build(log: log, team: team))
+                }
+
                 // Pitch Counts — shown to Pro users, always accessible for retroactive entry
                 if purchaseManager.isPro {
                     HStack {
@@ -253,6 +258,58 @@ struct GameLogDetailView: View {
                 TemplateLockPreviewView()
             }
             .environmentObject(purchaseManager)
+        }
+    }
+
+    // MARK: - Recap
+
+    /// What a coach repeats to a parent. The card names every player; the
+    /// shared text is the one Siri speaks, which counts past the first three.
+    @ViewBuilder
+    private func recapSection(_ recap: GameRecap) -> some View {
+        HStack {
+            Text("Recap")
+                .font(.headline)
+            Spacer()
+            ShareLink(item: recap.spokenSummary) {
+                Label("Share", systemImage: "square.and.arrow.up")
+                    .font(.subheadline)
+            }
+            .accessibilityLabel("Share recap")
+        }
+        .padding(.horizontal)
+        .padding(.top, 24)
+        .padding(.bottom, 8)
+
+        GroupBox {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("\(Plural.innings(recap.inningsPlayed)) played. \(recap.pitchingSentence ?? "No pitchers recorded.")")
+                if recap.fieldingMinimumSkipped {
+                    recapLine("Too short to judge against your fielding-innings minimum.",
+                              systemImage: "info.circle", color: .secondary)
+                }
+                if recap.isFairPlayClean {
+                    recapLine(recap.fieldingMinimumSkipped ? "Nothing else was flagged." : "Everyone met your fair play rules.",
+                              systemImage: "checkmark.circle.fill", color: .green)
+                } else {
+                    ForEach(recap.fairPlayIssues, id: \.predicate) { issue in
+                        recapLine(issue.sentence(), systemImage: "exclamationmark.triangle.fill", color: .orange)
+                    }
+                }
+            }
+            .font(.callout)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(.horizontal)
+    }
+
+    private func recapLine(_ text: String, systemImage: String, color: Color) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Image(systemName: systemImage)
+                .foregroundStyle(color)
+                .accessibilityHidden(true)
+            Text(text)
         }
     }
 

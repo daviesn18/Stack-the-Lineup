@@ -3,8 +3,8 @@
 // opens the app instead (apple-app-site-association); everywhere else it lands
 // here.
 //
-// Joining needs an account, so a signed-out coach signs in (or makes one with
-// Apple or Google) first, on this page. The invite waits (data/pendingInvite)
+// Joining needs an account, so a signed-out coach makes one or signs in first,
+// on this page. The invite waits (data/pendingInvite)
 // until they're in, and then they join straight away and the team opens, with
 // no second click and without opening the link again. A coach who was already
 // signed in sees who invited them to which team and what they'll be able to
@@ -15,8 +15,8 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 
 import { signal } from '@/data/analytics';
 import { useAuth } from '@/data/auth';
-import { forgetInvite, inviteFromAccount, isHandedOff, METADATA_KEY, rememberInvite } from '@/data/pendingInvite';
-import { supabase } from '@/data/supabase';
+import { accountName, settleInvite as finished } from '@/data/joinInvite';
+import { isHandedOff, rememberInvite } from '@/data/pendingInvite';
 import { acceptInvite, inviteToken, previewInvite, ROLE_TEXT, type InvitePreview } from '@/data/sharing';
 
 import { SignInPage } from './AuthPages.web';
@@ -45,11 +45,7 @@ export function JoinPage({ token: raw }: { token: string | undefined }) {
 
   if (session === undefined) return null;
   if (!session) {
-    return token ? (
-      <SignInPage
-        intro={{ title: 'Make a free account to join', sub: "A head coach invited you to their team. Continue with Apple or Google to make an account, or sign in if you have one. You'll join as soon as you're in." }}
-        footer="Your account works on the web, iPhone and iPad." />
-    ) : <AppFrameless><Invalid /></AppFrameless>;
+    return token ? <SignInPage joining /> : <AppFrameless><Invalid /></AppFrameless>;
   }
   return (
     <AppFrame width={560}>
@@ -192,19 +188,4 @@ function AppFrameless({ children }: { children: ReactNode }) {
       <div style={{ width: '100%', maxWidth: 520 }}>{children}</div>
     </div>
   );
-}
-
-/** Joined, declined, or the link no longer works: forget it here and on the account. */
-async function finished() {
-  forgetInvite();
-  const { data } = await supabase.auth.getSession();
-  if (inviteFromAccount(data.session?.user.user_metadata)) {
-    await supabase.auth.updateUser({ data: { [METADATA_KEY]: null } });
-  }
-}
-
-/** The name Apple or Google gave the account, as a starting point. */
-function accountName(meta: Record<string, unknown> | undefined): string {
-  const n = meta?.full_name ?? meta?.name;
-  return typeof n === 'string' ? n.trim() : '';
 }

@@ -1,11 +1,13 @@
-// Native (Android, later): the workbench is web only for now.
+// Android: a team's screens. The web uses Workbench.web.tsx.
 
-import { Body, Page } from '@/ui/kit';
+import { TeamScreens } from '@/mobile/TeamScreens';
 
-export function Workbench(_: { demo?: boolean }) {
+import { WorkbenchProvider } from './state';
+
+export function Workbench({ demo }: { demo?: boolean }) {
   return (
-    <Page>
-      <Body>This screen is built for a laptop browser. Open Stack the Lineup on the web to plan lineups.</Body>
-    </Page>
+    <WorkbenchProvider>
+      <TeamScreens demo={demo} />
+    </WorkbenchProvider>
   );
 }

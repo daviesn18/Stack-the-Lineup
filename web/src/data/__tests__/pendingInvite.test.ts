@@ -1,6 +1,6 @@
 // Merge 4: an invite opened before signing in waits until the coach is in.
 
-import { forgetInvite, handOffInvite, inviteFromAccount, isHandedOff, rememberInvite, takeInvite } from '../pendingInvite';
+import { forgetInvite, handOffInvite, inviteFromAccount, isHandedOff, rememberInvite, takeInvite, waitingInvite } from '../pendingInvite';
 
 const token = 'ab12'.repeat(16);
 
@@ -21,6 +21,13 @@ test('kept until the coach is signed in, then read once', () => {
   rememberInvite(token);
   expect(takeInvite()).toBe(token);
   expect(takeInvite()).toBeNull();
+});
+
+test('looking at the waiting invite leaves it there', () => {
+  expect(waitingInvite()).toBeNull();
+  rememberInvite(token);
+  expect(waitingInvite()).toBe(token);
+  expect(takeInvite()).toBe(token);
 });
 
 test('dropped after 30 days', () => {

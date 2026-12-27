@@ -1,7 +1,7 @@
 import { emptyLineup, type GameLog, type Lineup, type LineupTemplate, type Player } from '../model';
 import {
-  applyTemplate, dedupeFielding, defaultTemplatePlayer, filledCells, lineupFromGameLog, lineupHasContent, locksFromCells,
-  lockSummary, overrideOf, runs, sortTemplates, templateNameForLog, withDefaultTemplate,
+  applyTemplate, copyGameLog, copyMessage, dedupeFielding, defaultTemplateHelp, defaultTemplatePlayer, filledCells, lineupFromGameLog, lineupHasContent, locksFromCells,
+  lockSummary, overrideOf, overwriteMessage, runs, sortTemplates, templateNameForLog, withDefaultTemplate,
 } from '../templates';
 
 const P = (id: string, firstName: string, lastName = ''): Player => ({ id, firstName, lastName, number: '', positionPreferences: {} });
@@ -182,8 +182,42 @@ describe('from an archived game', () => {
     expect(l.innings).toEqual([{ assignments: { A: 'P' } }, { assignments: { A: 'SS', B: 'Bench' } }, { assignments: {} }]);
   });
 
+  it('copies onto the open game, keeping its date and opponent', () => {
+    const open = lineup({ absentPlayerIDs: ['C'], status: 'finalized', lastFinalizedBy: 'Nick', defaultTemplateID: 'T1' });
+    const l = copyGameLog(open, log, players, 3, ['P', 'SS']);
+    expect(l).toMatchObject({ id: 'L', opponent: 'Tigers', gameDate: open.gameDate, battingOrder: ['A', 'B'], absentPlayerIDs: [], status: 'draft' });
+    expect(l.innings).toEqual([{ assignments: { A: 'P' } }, { assignments: { A: 'SS', B: 'Bench' } }, { assignments: {} }]);
+    expect(l.lastFinalizedBy).toBeUndefined();
+    expect(l.defaultTemplateID).toBeUndefined();
+    // A spot the team no longer plays comes back open; the bench is kept.
+    expect(copyGameLog(open, log, players, 3, ['P']).innings[1].assignments).toEqual({ B: 'Bench' });
+  });
+
+  it('says what copying replaces, and mentions absences and old players only when there are some', () => {
+    const now = { ...log, battingOrder: ['A'] };
+    expect(copyMessage(lineup(), now, players)).toBe('This replaces the batting order and positions in your game vs Tigers.');
+    expect(copyMessage(lineup({ opponent: '', absentPlayerIDs: ['C'] }), { ...log, battingOrder: ['A', 'GONE'] }, players))
+      .toBe('This replaces the batting order and positions in your current game. Anyone marked absent goes back in the lineup. Players no longer on your roster are skipped.');
+  });
+
   it('names it after the opponent', () => {
     expect(templateNameForLog(log)).toBe('vs. Lions lineup');
     expect(templateNameForLog({ ...log, opponent: ' ' })).toBe('Oct 3, 2026 lineup');
+  });
+});
+
+describe('wording', () => {
+  it('says what applying would wipe', () => {
+    expect(overwriteMessage(lineup(), 'Saturday')).toContain('Applying “Saturday” replaces it.');
+    const placed = lineup({ innings: [{ assignments: { A: 'P' } }] });
+    expect(overwriteMessage(placed, 'Saturday')).toContain('clears every position');
+    expect(overwriteMessage(lineup({ innings: [{ assignments: { A: 'Bench' } }] }), 'Saturday')).not.toContain('clears every position');
+  });
+
+  it('names the default it would replace', () => {
+    expect(defaultTemplateHelp(0, true, 'Sunday', 'Saturday')).toContain('Lock at least one');
+    expect(defaultTemplateHelp(2, false, 'Sunday', 'Saturday')).toContain('whenever you start a new game');
+    expect(defaultTemplateHelp(2, true, 'Sunday', 'Saturday')).toContain('replacing “Sunday”');
+    expect(defaultTemplateHelp(2, true, undefined, 'Saturday')).not.toContain('replacing');
   });
 });

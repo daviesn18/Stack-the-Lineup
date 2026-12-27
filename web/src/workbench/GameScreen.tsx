@@ -2,7 +2,7 @@
 // Defense, Review), the step, the fair-play box and the Back/Continue footer.
 // Steps are never locked; Continue never blocks on fair-play issues.
 
-import { useState, type DragEvent } from 'react';
+import { useEffect, useState, type DragEvent } from 'react';
 
 import { finalize, moveBatter, restoreAbsent, toggleAbsent } from '@/core/lineupOps';
 import { isOwner, ownerDisplayName } from '@/data/sharing';
@@ -61,10 +61,13 @@ export function GameScreen() {
   return (
     <div style={{ flex: 1, display: 'flex', flexDirection: 'column', minWidth: 0, background: '#fff' }}>
       <PageHeader right={<>
-        <SecondaryButton icon="bolt.fill" iconColor={C.blue} disabled={fill.state === 'pending'}
-          onClick={fill.open ? w.autoFill : fill.ask} title={fill.open ? 'Fill every open spot in every inning' : 'Auto-Fill is a Pro feature'}>
-          Auto-Fill{fill.state === 'locked' && <LockBadge />}
-        </SecondaryButton>
+        <span style={{ display: 'flex', gap: 4 }}>
+          <SecondaryButton icon="bolt.fill" iconColor={C.blue} disabled={fill.state === 'pending'}
+            onClick={fill.open ? w.autoFill : fill.ask} title={fill.open ? 'Fill every open spot in every inning' : 'Auto-Fill is a Pro feature'}>
+            Auto-Fill{fill.state === 'locked' && <LockBadge />}
+          </SecondaryButton>
+          {fill.open && <FillMenu />}
+        </span>
         <SecondaryButton icon="doc.richtext.fill" disabled={guide.state === 'pending'} onClick={() => print('coachesGuide')}
           title={guide.state === 'locked' ? 'The Coaches Guide is a Pro feature' : undefined}>
           Coaches Guide{guide.state === 'locked' && <LockBadge />}
@@ -106,6 +109,51 @@ export function GameScreen() {
       </footer>
       {gameOpen && <GameModal onClose={() => setGameOpen(false)} />}
     </div>
+  );
+}
+
+/**
+ * Auto-Fill for part of the game, as in the iPhone's popover: the inning on
+ * screen, or innings 1 through any inning. The button beside it fills every inning.
+ */
+function FillMenu() {
+  const w = useWorkbench();
+  const [open, setOpen] = useState(false);
+  const close = () => setOpen(false);
+  useEffect(() => {
+    if (!open) return undefined;
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open]);
+  // Only the Field view shows a single inning.
+  const one = w.step === 3 && w.defView === 'field';
+  const run = (scope: Parameters<typeof w.fillScope>[0]) => { close(); w.fillScope(scope); };
+  return (
+    <span style={{ position: 'relative' }}>
+      <button className="h-sec" aria-label="Auto-Fill some innings" title="Fill some innings" aria-haspopup="dialog" aria-expanded={open}
+        onClick={() => { w.closeOverlays(); setOpen(!open); }}
+        style={{ width: 28, height: 32, borderRadius: 8, border: `1px solid ${BORDER}`, background: '#fff', display: 'grid', placeItems: 'center' }}>
+        <Icon name="chevron.down" size={14} color={SUB} />
+      </button>
+      {open && <>
+        <div onClick={close} style={{ position: 'fixed', inset: 0, zIndex: 30 }} />
+        <div role="dialog" aria-label="Auto-Fill some innings"
+          style={{ position: 'absolute', top: 38, right: 0, zIndex: 31, width: 264, background: '#fff', borderRadius: 12, border: `1px solid ${BORDER}`, boxShadow: '0 12px 32px rgba(0,0,0,0.16)', padding: 14, display: 'flex', flexDirection: 'column', gap: 12 }}>
+          <span style={{ fontSize: 12, color: SUB }}>Fills open spots and keeps anything you&apos;ve set.</span>
+          {one && <SecondaryButton icon="bolt.fill" iconColor={C.blue} onClick={() => run({ kind: 'inning', inning: w.inning })}>Fill inning {w.inning + 1} only</SecondaryButton>}
+          <div role="group" aria-label="Fill from inning 1 through">
+            <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 8 }}>Fill from inning 1 through</div>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+              {w.lineup.innings.map((_, i) => (
+                <button key={i} className="h-dim num" aria-label={i ? `Fill innings 1 to ${i + 1}` : 'Fill inning 1'} onClick={() => run({ kind: 'through', inning: i })}
+                  style={{ width: 28, height: 28, borderRadius: 6, background: C.gray6, fontSize: 13, fontWeight: 600, textAlign: 'center' }}>{i + 1}</button>
+              ))}
+            </div>
+          </div>
+        </div>
+      </>}
+    </span>
   );
 }
 

@@ -18,9 +18,12 @@
 // network, no crypto) is swallowed.
 
 import TelemetryDeck from '@telemetrydeck/sdk';
+import { Platform } from 'react-native';
 
 const APP_ID = 'F6A09F00-2EFC-4DAD-9137-3350F267E78A';   // same app as iOS (LineupBuilderApp.swift)
 const LIVE_HOSTS = ['app.stackthelineup.com'];
+/** The Android app has no host, so until it launches everything it sends is Test Mode. */
+const PLATFORM = Platform.OS === 'android' ? 'android' : 'web';
 
 export type SignalParameters = Record<string, string | number | boolean>;
 
@@ -67,7 +70,7 @@ export function setAnalyticsTier(next: 'pro' | 'free' | null) { tier = next; }
  */
 export function signal(name: string, parameters: SignalParameters = {}) {
   if (!client) return;
-  const payload: Record<string, string> = { platform: 'web', account: 'signed_in', ...(tier ? { tier } : {}) };
+  const payload: Record<string, string> = { platform: PLATFORM, account: 'signed_in', ...(tier ? { tier } : {}) };
   for (const [k, v] of Object.entries(parameters)) payload[k] = String(v);
   try {
     client.signal(name, payload).catch(() => {});

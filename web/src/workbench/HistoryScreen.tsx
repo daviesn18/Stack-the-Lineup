@@ -5,36 +5,17 @@
 import { useMemo } from 'react';
 
 import { shortName } from '@/core/lineupOps';
-import { isInfield, isOutfield, type FieldPosition, type GameLog, type Player } from '@/core/model';
 
+import { useReadyToArchive } from './archiveReminder';
 import { GameLogDetail, gameTitle } from './GameLogDetail';
+import { gameWhen } from './gameStatus';
 import { Icon } from './Icon';
 import { LockedPanel, useGate } from './pro';
+import { seasonTotals } from './season';
 import { useWorkbench } from './state';
 import { C, TIER_STYLE } from './theme';
-import { PageHeader } from './Shell';
+import { PageHeader, PrimaryButton } from './Shell';
 import { card, Segmented } from './ui';
-
-/** The innings actually played in an archived game. */
-const playedInnings = (g: GameLog) => g.innings.slice(0, g.inningsPlayed || g.innings.length);
-
-export function seasonTotals(players: Player[], logs: GameLog[]) {
-  const out = new Map<string, { infield: number; outfield: number; bench: number; played: Set<FieldPosition> }>();
-  for (const p of players) out.set(p.id, { infield: 0, outfield: 0, bench: 0, played: new Set() });
-  for (const g of logs) {
-    for (const inn of playedInnings(g)) {
-      for (const [pid, pos] of Object.entries(inn.assignments)) {
-        const t = out.get(pid);
-        if (!t) continue;
-        if (isInfield(pos)) t.infield++;
-        else if (isOutfield(pos)) t.outfield++;
-        else if (pos === 'Bench') t.bench++;
-        t.played.add(pos);
-      }
-    }
-  }
-  return out;
-}
 
 export function HistoryScreen() {
   const w = useWorkbench();
@@ -42,6 +23,25 @@ export function HistoryScreen() {
   const open = w.gameLogs.find((g) => g.id === w.gameLogId);
   if (!season.open) return <HistoryLocked />;
   return open ? <GameLogDetail log={open} /> : <SeasonStats />;
+}
+
+/** The finished game waiting to be archived. Shown without Pro too: archiving is free. */
+function ReadyToArchive() {
+  const w = useWorkbench();
+  if (!useReadyToArchive()) return null;
+  return (
+    <section aria-label="Ready to archive" style={{ marginBottom: 20 }}>
+      <Heading>Ready to archive</Heading>
+      <div style={{ ...card, display: 'flex', alignItems: 'center', gap: 14, padding: '12px 16px' }}>
+        <Icon name="archivebox" size={22} color={C.teal} />
+        <span style={{ flex: 1, minWidth: 0 }}>
+          <span className="ellipsis" style={{ display: 'block', fontSize: 17 }}>{w.lineup.opponent ? `vs ${w.lineup.opponent}` : 'No opponent'}</span>
+          <span style={{ display: 'block', fontSize: 13, color: C.label2 }}>{gameWhen(w.lineup.gameDate).split(' · ')[0]}</span>
+        </span>
+        <PrimaryButton onClick={() => w.setNewGameOpen('archive')}>Archive</PrimaryButton>
+      </div>
+    </section>
+  );
 }
 
 /** Game History is Pro (iOS GameLogsView's teaser). Archived games are still saved, and come back with Pro. */
@@ -52,6 +52,7 @@ function HistoryLocked() {
     <div style={{ flex: 1, display: 'flex', flexDirection: 'column', minWidth: 0, background: C.grouped }}>
       <PageHeader><span style={{ fontSize: 15, fontWeight: 600 }}>Season stats</span></PageHeader>
       <div style={{ maxWidth: 640, width: '100%', margin: '0 auto', padding: '24px 24px 36px' }}>
+        <ReadyToArchive />
         <LockedPanel feature="game_history" onGray title="Game History is a Pro feature"
           text={`${n ? `You have ${n} archived ${n === 1 ? 'game' : 'games'}, and they're kept. ` : 'Archiving a game is free, and every game you archive is kept. '}Pro shows the season: each player's innings and bench time, position coverage, and every game's lineup, notes and recap.`} />
       </div>
@@ -68,6 +69,7 @@ function SeasonStats() {
       <PageHeader><span style={{ fontSize: 15, fontWeight: 600 }}>Season stats</span></PageHeader>
       <div style={{ flex: 1, overflowY: 'auto' }}>
       <div style={{ maxWidth: 900, margin: '0 auto', padding: '24px 24px 36px' }}>
+        <ReadyToArchive />
         <Segmented value={w.histView} onChange={w.setHistView} options={[['players', 'Players'], ['games', 'Games'], ['team', 'Team']]} />
         {empty ? (
           <div style={{ ...card, marginTop: 20, padding: '18px 16px', fontSize: 15, color: C.label2, lineHeight: '21px' }}>

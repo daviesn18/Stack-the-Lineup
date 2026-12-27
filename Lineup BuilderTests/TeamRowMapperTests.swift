@@ -120,16 +120,146 @@ final class TeamRowMapperTests: XCTestCase {
         XCTAssertEqual(limits?["7-8"]?.objectValue?["dailyMax"], .int(50))
     }
 
+    /// Every rule off, as the web saves a pause.
+    private let rulesOff = FairPlayConfig(noConsecutiveBench: false, minimumFieldingInnings: 0,
+                                          minimumInfieldInnings: 0, minimumOutfieldInnings: 0)
+
     func testWebOnlyConfigKeysSurviveAnIOSSave() throws {
-        let team = try sampleTeam()
+        var team = try sampleTeam()
+        team.fairPlayConfig = rulesOff
         var slots = LineupSlots()
         var base = TeamRowMapper.rows(from: team, slots: &slots).rows
         guard case .object(var fp) = base.team.fairPlayConfig else { return XCTFail("not an object") }
-        fp["pausedRules"] = .object(["noPitcher": .bool(true)])
+        let paused = JSONValue.object(["minimumFieldingInnings": .int(4)])
+        fp["pausedRules"] = paused
         base.team.fairPlayConfig = .object(fp)
 
+        // Positions on the field aren't part of a pause, so changing one keeps it.
+        team.fairPlayConfig.noPitcher = true
         let next = TeamRowMapper.rows(from: team, slots: &slots, base: base).rows
-        XCTAssertEqual(next.team.fairPlayConfig.objectValue?["pausedRules"], .object(["noPitcher": .bool(true)]))
+        XCTAssertEqual(next.team.fairPlayConfig.objectValue?["pausedRules"], paused)
+        XCTAssertEqual(next.team.fairPlayConfig.objectValue?["noPitcher"], .bool(true))
+    }
+
+    func testTurningARuleOnEndsAWebPause() throws {
+        var team = try sampleTeam()
+        team.fairPlayConfig = rulesOff
+        var slots = LineupSlots()
+        var base = TeamRowMapper.rows(from: team, slots: &slots).rows
+        guard case .object(var fp) = base.team.fairPlayConfig else { return XCTFail("not an object") }
+        fp["pausedRules"] = .object(["minimumFieldingInnings": .int(4)])
+        fp["someOtherWebKey"] = .bool(true)
+        base.team.fairPlayConfig = .object(fp)
+
+        team.fairPlayConfig.minimumFieldingInnings = 2
+        let next = TeamRowMapper.rows(from: team, slots: &slots, base: base).rows
+        let saved = try XCTUnwrap(next.team.fairPlayConfig.objectValue)
+        XCTAssertNil(saved["pausedRules"], "the web would show the rules as paused and turn them off")
+        XCTAssertEqual(saved["minimumFieldingInnings"], .int(2))
+        XCTAssertEqual(saved["someOtherWebKey"], .bool(true))
+        XCTAssertNotNil(TeamRowsDiff.changes(from: base, to: next).team, "the change is sent")
+    }
+
+    // MARK: Pausing on the iPhone
+
+    /// Every rule at a value that isn't its default.
+    private let customRules = FairPlayConfig(
+        noPitcher: true, outfielderCount: 4, noConsecutiveBench: false, noConsecutivePosition: true,
+        equalBenchTime: true, noRepeatPositions: true, minimumFieldingInnings: 3, minimumInfieldInnings: 2,
+        minimumOutfieldInnings: 0, catcherToPitcherThreshold: 4, pitcherToCatcherThreshold: 1, leagueRuleset: .littleLeague)
+
+    func testPausingTurnsRulesOffAndResumingRestoresThem() throws {
+        let paused = customRules.paused()
+        XCTAssertTrue(paused.isPaused)
+        XCTAssertFalse(paused.hasRuleOn)
+        XCTAssertTrue(paused.noPitcher, "positions on the field aren't part of a pause")
+        XCTAssertEqual(paused.outfielderCount, 4)
+        XCTAssertEqual(paused.leagueRuleset, .littleLeague)
+        XCTAssertEqual(TeamRowMapper.fairPlayJSON(paused.paused()), TeamRowMapper.fairPlayJSON(paused),
+                       "pausing twice doesn't lose the kept values")
+
+        let resumed = paused.resumed()
+        XCTAssertFalse(resumed.isPaused)
+        XCTAssertEqual(TeamRowMapper.fairPlayJSON(resumed), TeamRowMapper.fairPlayJSON(customRules))
+    }
+
+    func testResetKeepsThePositionsOnTheField() {
+        for config in [customRules, customRules.paused()] {
+            let reset = config.resetToDefaults()
+            let expected = FairPlayConfig(noPitcher: true, outfielderCount: 4, leagueRuleset: .littleLeague)
+            XCTAssertEqual(TeamRowMapper.fairPlayJSON(reset), TeamRowMapper.fairPlayJSON(expected))
+        }
+    }
+
+    func testPausingWithNoRulesOnKeepsNothing() {
+        XCTAssertNil(rulesOff.paused().pausedRules)
+        XCTAssertFalse(rulesOff.paused().isPaused)
+    }
+
+    func testARuleThatIsOnOutranksKeptValues() {
+        var config = customRules.paused()
+        config.minimumFieldingInnings = 1
+        XCTAssertFalse(config.isPaused)
+        XCTAssertEqual(config.resumed().minimumFieldingInnings, 1)
+        XCTAssertFalse(config.resumed().equalBenchTime)
+        XCTAssertNil(config.resumed().pausedRules)
+    }
+
+    func testAnIPhonePauseIsSentTheWayTheWebWritesIt() throws {
+        var team = try sampleTeam()
+        team.fairPlayConfig = customRules
+        var slots = LineupSlots()
+        let base = TeamRowMapper.rows(from: team, slots: &slots).rows
+
+        team.fairPlayConfig = customRules.paused()
+        let paused = TeamRowMapper.rows(from: team, slots: &slots, base: base).rows
+        let saved = try XCTUnwrap(paused.team.fairPlayConfig.objectValue)
+        XCTAssertEqual(saved["minimumFieldingInnings"], .int(0))
+        XCTAssertEqual(saved["pausedRules"], .object([
+            "noConsecutiveBench": .bool(false), "noConsecutivePosition": .bool(true),
+            "equalBenchTime": .bool(true), "noRepeatPositions": .bool(true),
+            "minimumFieldingInnings": .int(3), "minimumInfieldInnings": .int(2), "minimumOutfieldInnings": .int(0),
+            "catcherToPitcherThreshold": .int(4), "pitcherToCatcherThreshold": .int(1),
+        ]))
+        XCTAssertNotNil(TeamRowsDiff.changes(from: base, to: paused).team, "the change is sent")
+
+        // Another device reads it, turns the rules back on, and the key goes.
+        var other = TeamRowMapper.team(from: paused, local: nil).team
+        XCTAssertTrue(other.fairPlayConfig.isPaused)
+        other.fairPlayConfig = other.fairPlayConfig.resumed()
+        let resumed = TeamRowMapper.rows(from: other, slots: &slots, base: paused).rows
+        XCTAssertEqual(resumed.team.fairPlayConfig, base.team.fairPlayConfig)
+    }
+
+    func testAPartialWebPauseResumesWithMissingRulesOff() throws {
+        let json = Data(#"{"noConsecutiveBench":false,"minimumFieldingInnings":0,"minimumInfieldInnings":0,"minimumOutfieldInnings":0,"pausedRules":{"minimumFieldingInnings":4}}"#.utf8)
+        let config = try JSONDecoder().decode(FairPlayConfig.self, from: json)
+        XCTAssertTrue(config.isPaused)
+        XCTAssertEqual(config.resumed().minimumFieldingInnings, 4)
+        XCTAssertFalse(config.resumed().noConsecutiveBench)
+        XCTAssertEqual(config.resumed().minimumInfieldInnings, 0)
+    }
+
+    func testUnreadablePausedRulesDontLoseTheConfig() throws {
+        let config = try JSONDecoder().decode(FairPlayConfig.self,
+                                              from: Data(#"{"noPitcher":true,"pausedRules":"oops"}"#.utf8))
+        XCTAssertTrue(config.noPitcher)
+        XCTAssertNil(config.pausedRules)
+    }
+
+    func testEveryPausableRuleCountsAsOn() {
+        XCTAssertFalse(rulesOff.hasRuleOn)
+        let turnOn: [(inout FairPlayConfig) -> Void] = [
+            { $0.noConsecutiveBench = true }, { $0.noConsecutivePosition = true },
+            { $0.equalBenchTime = true }, { $0.noRepeatPositions = true },
+            { $0.minimumFieldingInnings = 1 }, { $0.minimumInfieldInnings = 1 }, { $0.minimumOutfieldInnings = 1 },
+            { $0.catcherToPitcherThreshold = 1 }, { $0.pitcherToCatcherThreshold = 1 },
+        ]
+        for (i, change) in turnOn.enumerated() {
+            var config = rulesOff
+            change(&config)
+            XCTAssertTrue(config.hasRuleOn, "rule \(i)")
+        }
     }
 
     // MARK: - Lineups

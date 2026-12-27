@@ -229,6 +229,34 @@ export function lineupFromGameLog(log: GameLog, players: Player[], inningCount: 
   };
 }
 
+/**
+ * Copies an archived game's batting order and positions onto the open lineup
+ * (iOS applyGameLog). Keeps the open game's date and opponent. `inUse` is the
+ * team's field spots now, so a fourth outfielder doesn't come back to a team
+ * that no longer plays one.
+ */
+export function copyGameLog<L extends Lineup>(l: L, log: GameLog, players: Player[], inningCount: number, inUse: FieldPosition[]): L {
+  const { battingOrder, innings } = lineupFromGameLog(log, players, inningCount);
+  const { lastFinalizedBy: _by, lastFinalizedAt: _at, defaultTemplateID: _d, ...rest } = l;
+  return {
+    ...rest, battingOrder, absentPlayerIDs: [], status: 'draft',
+    innings: innings.map((inn) => dedupeFielding({
+      assignments: Object.fromEntries(Object.entries(inn.assignments).filter(([, pos]) => isNonFielding(pos) || inUse.includes(pos))),
+    }, battingOrder)),
+  } as unknown as L;
+}
+
+/** What copying an archived game replaces, for the question before it does. */
+export function copyMessage(l: Lineup, log: GameLog, players: Player[]): string {
+  const onRoster = new Set(players.map((p) => p.id));
+  const left = log.battingOrder.some((id) => !onRoster.has(id));
+  return [
+    `This replaces the batting order and positions in ${l.opponent.trim() ? `your game vs ${l.opponent.trim()}` : 'your current game'}.`,
+    l.absentPlayerIDs.some((id) => onRoster.has(id)) && 'Anyone marked absent goes back in the lineup.',
+    left && 'Players no longer on your roster are skipped.',
+  ].filter(Boolean).join(' ');
+}
+
 /** A name for a template saved from an archived game (iOS). */
 export const templateNameForLog = (log: GameLog) =>
   log.opponent.trim() ? `vs. ${log.opponent.trim()} lineup`
@@ -237,3 +265,25 @@ export const templateNameForLog = (log: GameLog) =>
 /** Whether applying a template would replace something (iOS currentGameHasLineup). */
 export const lineupHasContent = (l: Lineup) =>
   l.battingOrder.length > 0 || l.innings.some((inn) => Object.values(inn.assignments).some((p) => !isNonFielding(p)));
+
+/** What applying a template wipes, for the question before it does (iOS TemplatePickerView.overwriteMessage). */
+export function overwriteMessage(l: Lineup, name: string): string {
+  const hasPositions = l.innings.some((inn) => Object.values(inn.assignments).some((p) => p !== 'Bench' && p !== 'ABS'));
+  const existing = hasPositions
+    ? 'Your current game already has a batting order and players assigned to positions.'
+    : 'Your current game already has a batting order.';
+  const replaced = hasPositions
+    ? `Applying “${name}” clears every position you've assigned and replaces the batting order.`
+    : `Applying “${name}” replaces it.`;
+  return `${existing} ${replaced} Only the template's locked assignments are filled in. The rest of the field is unassigned.`;
+}
+
+/** Explains "Use for every new game" while saving, naming the default it would replace (iOS defaultFooter). */
+export function defaultTemplateHelp(lockCount: number, on: boolean, currentDefault: string | undefined, name: string): string {
+  if (!lockCount) return 'Lock at least one cell below to use this template for every new game.';
+  if (!on) return 'Fills in these locked assignments whenever you start a new game. You can still change any of them game by game.';
+  if (currentDefault !== undefined && currentDefault !== name) {
+    return `These locked assignments will fill in automatically when you start a new game, replacing “${currentDefault}” as your default template.`;
+  }
+  return 'These locked assignments will fill in automatically when you start a new game. Your batting order carries over from the previous game as usual.';
+}

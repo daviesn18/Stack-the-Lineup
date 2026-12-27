@@ -177,14 +177,14 @@ function TeamSection({ d, set }: SectionProps) {
         </Row>
       </Group>
       {isOwner(w.access) && <Group label="Delete team">
-        <Row label="Delete this team" help="Removes the team from the web with its roster, lineups and game history. The iPhone app's copy is not affected.">
+        <Row label="Delete this team" help="Erases the team on every device and for every coach, with its roster, lineups and game history.">
           <HeaderButton kind="danger" onClick={() => setDeleting(true)}>Delete team…</HeaderButton>
         </Row>
       </Group>}
       {deleting && (
         <ConfirmDelete title={`Delete ${name}?`} action="Delete team" onClose={() => setDeleting(false)} run={removeTeam}>
-          This erases {name} from the web: {plural(w.players.length, 'player')}, the lineup you&apos;re building
-          and {plural(w.gameLogs.length, 'archived game')}. The iPhone app&apos;s copy is not affected. This can&apos;t be undone.
+          This erases {name} on every device and for every coach: {plural(w.players.length, 'player')}, the lineup you&apos;re building
+          and {plural(w.gameLogs.length, 'archived game')}. This can&apos;t be undone.
         </ConfirmDelete>
       )}
     </>

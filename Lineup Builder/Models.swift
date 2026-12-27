@@ -324,6 +324,111 @@ nonisolated struct FairPlayConfig: Codable, Sendable {
     /// used for rule presets in v2.5.
     var leagueRuleset: LeagueRuleset = .custom
 
+    // MARK: Pause
+    /// The coach's own rule values while fair play is turned off, so turning it
+    /// back on restores them. The live fields above are all off meanwhile, so
+    /// nothing that reads the config needs to know about a pause. Shared with
+    /// the web and Android, which write the same key.
+    var pausedRules: PausedRules?
+
+    /// The rules a pause turns off. Every field is optional because the web's
+    /// type is partial; a missing one stays off when the pause ends.
+    nonisolated struct PausedRules: Codable, Hashable, Sendable {
+        var noConsecutiveBench: Bool?
+        var noConsecutivePosition: Bool?
+        var equalBenchTime: Bool?
+        var noRepeatPositions: Bool?
+        var minimumFieldingInnings: Int?
+        var minimumInfieldInnings: Int?
+        var minimumOutfieldInnings: Int?
+        var catcherToPitcherThreshold: Int?
+        var pitcherToCatcherThreshold: Int?
+    }
+
+    /// Whether any rule the web's pause turns off is on. The positions on the
+    /// field (pitcher, catcher, outfielders) don't count: a pause leaves them
+    /// alone. Same list as RULE_KEYS in web/src/workbench/teamSettings.ts.
+    var hasRuleOn: Bool {
+        noConsecutiveBench || noConsecutivePosition || equalBenchTime || noRepeatPositions
+            || minimumFieldingInnings > 0 || minimumInfieldInnings > 0 || minimumOutfieldInnings > 0
+            || catcherToPitcherThreshold > 0 || pitcherToCatcherThreshold > 0
+    }
+
+    /// Whether the rules are off with the coach's values kept. A rule that's on
+    /// outranks kept values, the same as pausedValues in
+    /// web/src/workbench/teamSettings.ts.
+    var isPaused: Bool { pausedRules != nil && !hasRuleOn }
+
+    /// Every rule off, keeping the coach's values for `resumed()`. The positions
+    /// on the field stay as they are. With no rule on there is nothing to keep.
+    func paused() -> FairPlayConfig {
+        guard hasRuleOn else { return self }
+        var c = self
+        c.pausedRules = PausedRules(
+            noConsecutiveBench: noConsecutiveBench,
+            noConsecutivePosition: noConsecutivePosition,
+            equalBenchTime: equalBenchTime,
+            noRepeatPositions: noRepeatPositions,
+            minimumFieldingInnings: minimumFieldingInnings,
+            minimumInfieldInnings: minimumInfieldInnings,
+            minimumOutfieldInnings: minimumOutfieldInnings,
+            catcherToPitcherThreshold: catcherToPitcherThreshold,
+            pitcherToCatcherThreshold: pitcherToCatcherThreshold
+        )
+        c.setRules(from: PausedRules())
+        return c
+    }
+
+    /// The coach's own values, back on after a pause. Not paused: the same rules.
+    func resumed() -> FairPlayConfig {
+        var c = self
+        if isPaused, let kept = pausedRules { c.setRules(from: kept) }
+        c.pausedRules = nil
+        return c
+    }
+
+    /// The default rules, keeping the positions on the field and the league as
+    /// they are. Same as resetFairPlay in web/src/workbench/teamSettings.ts.
+    func resetToDefaults() -> FairPlayConfig {
+        FairPlayConfig(noPitcher: noPitcher, noCatcher: noCatcher, outfielderCount: outfielderCount,
+                       leagueRuleset: leagueRuleset)
+    }
+
+    /// Sets every rule a pause covers; a missing one is off.
+    private mutating func setRules(from r: PausedRules) {
+        noConsecutiveBench = r.noConsecutiveBench ?? false
+        noConsecutivePosition = r.noConsecutivePosition ?? false
+        equalBenchTime = r.equalBenchTime ?? false
+        noRepeatPositions = r.noRepeatPositions ?? false
+        minimumFieldingInnings = r.minimumFieldingInnings ?? 0
+        minimumInfieldInnings = r.minimumInfieldInnings ?? 0
+        minimumOutfieldInnings = r.minimumOutfieldInnings ?? 0
+        catcherToPitcherThreshold = r.catcherToPitcherThreshold ?? 0
+        pitcherToCatcherThreshold = r.pitcherToCatcherThreshold ?? 0
+    }
+
+    /// The same rules with every minimum and threshold kept within the game: a
+    /// minimum longer than the game can't be met. Values kept by a pause are
+    /// limited too, so they fit when it ends. Same as clampToGame in
+    /// web/src/workbench/teamSettings.ts.
+    func limited(toInnings innings: Int) -> FairPlayConfig {
+        var c = self
+        c.minimumFieldingInnings = min(minimumFieldingInnings, innings)
+        c.minimumInfieldInnings = min(minimumInfieldInnings, innings)
+        c.minimumOutfieldInnings = min(minimumOutfieldInnings, innings)
+        c.catcherToPitcherThreshold = min(catcherToPitcherThreshold, innings)
+        c.pitcherToCatcherThreshold = min(pitcherToCatcherThreshold, innings)
+        if var kept = pausedRules {
+            kept.minimumFieldingInnings = kept.minimumFieldingInnings.map { min($0, innings) }
+            kept.minimumInfieldInnings = kept.minimumInfieldInnings.map { min($0, innings) }
+            kept.minimumOutfieldInnings = kept.minimumOutfieldInnings.map { min($0, innings) }
+            kept.catcherToPitcherThreshold = kept.catcherToPitcherThreshold.map { min($0, innings) }
+            kept.pitcherToCatcherThreshold = kept.pitcherToCatcherThreshold.map { min($0, innings) }
+            c.pausedRules = kept
+        }
+        return c
+    }
+
     // Safe decode: any missing key falls back to its default so adding
     // new fields in future versions never breaks existing saved configs.
     init(
@@ -371,6 +476,7 @@ nonisolated struct FairPlayConfig: Codable, Sendable {
         catcherToPitcherThreshold  = (try? c.decodeIfPresent(Int.self,            forKey: .catcherToPitcherThreshold))  ?? 0
         pitcherToCatcherThreshold  = (try? c.decodeIfPresent(Int.self,            forKey: .pitcherToCatcherThreshold))  ?? 0
         leagueRuleset              = (try? c.decodeIfPresent(LeagueRuleset.self,  forKey: .leagueRuleset))              ?? .custom
+        pausedRules                = try? c.decodeIfPresent(PausedRules.self,    forKey: .pausedRules)
     }
 }
 
@@ -1525,7 +1631,17 @@ class LineupStore: ObservableObject {
     // MARK: - Constants
     // Storage keys live on TeamStorage — the write path below and the read path
     // in TeamStorage.load() must never drift apart.
-    private let maxGameLogs   = 20
+
+    /// How many archived games a device or CloudKit team keeps. Those teams are
+    /// stored whole in UserDefaults and the iCloud KV store, so they stay small.
+    static let deviceGameLogLimit = 20
+
+    /// The active team's archived-game limit; nil keeps every game. Account
+    /// teams have none: their sync sends any game missing here as a delete, so
+    /// trimming would erase it from the account for every coach.
+    var gameLogLimit: Int? {
+        accountTeamIDs.contains(activeTeam.id) ? nil : Self.deviceGameLogLimit
+    }
 
     // MARK: - Init
     /// Trailing-edge debounce for the CloudKit push. See `CloudPushDebouncer`.
@@ -2385,11 +2501,7 @@ class LineupStore: ObservableObject {
             scheduledGameID: activeTeam.currentGameID
         )
 
-        activeTeam.gameLogs.append(log)
-        activeTeam.gameLogs.sort { $0.gameDate > $1.gameDate }
-        if activeTeam.gameLogs.count > maxGameLogs {
-            activeTeam.gameLogs = Array(activeTeam.gameLogs.prefix(maxGameLogs))
-        }
+        addGameLog(log)
 
         // If this lineup belonged to a scheduled game, that game has now been
         // played: drop its saved slot and detach the working lineup so the
@@ -2446,12 +2558,16 @@ class LineupStore: ObservableObject {
         save()
     }
 
+    /// Files an archived game, newest first, within the team's limit.
+    private func addGameLog(_ log: GameLog) {
+        var logs = activeTeam.gameLogs + [log]
+        logs.sort { $0.gameDate > $1.gameDate }
+        if let limit = gameLogLimit, logs.count > limit { logs = Array(logs.prefix(limit)) }
+        activeTeam.gameLogs = logs
+    }
+
     func insertDebugGameLog(_ log: GameLog) {
-        activeTeam.gameLogs.append(log)
-        activeTeam.gameLogs.sort { $0.gameDate > $1.gameDate }
-        if activeTeam.gameLogs.count > maxGameLogs {
-            activeTeam.gameLogs = Array(activeTeam.gameLogs.prefix(maxGameLogs))
-        }
+        addGameLog(log)
         save()
     }
 
@@ -2614,8 +2730,10 @@ class LineupStore: ObservableObject {
 
     /// Updates the fair play config for a specific team. Scoped to teamID so
     /// FairPlayRulesView can write to a team other than activeTeam if needed.
-    func updateFairPlayConfig(_ config: FairPlayConfig, for teamID: UUID) {
+    /// Minimums are kept within the team's game length.
+    func updateFairPlayConfig(_ newConfig: FairPlayConfig, for teamID: UUID) {
         guard let idx = teams.firstIndex(where: { $0.id == teamID }) else { return }
+        let config = newConfig.limited(toInnings: teams[idx].gameInningCount)
         teams[idx].fairPlayConfig = config
         Analytics.signal("fairplay.config.updated", parameters: [
             "noPitcher": "\(config.noPitcher)",
@@ -2681,6 +2799,7 @@ class LineupStore: ObservableObject {
         guard clamped != teams[idx].gameInningCount else { return false }
 
         teams[idx].gameInningCount = clamped
+        teams[idx].fairPlayConfig = teams[idx].fairPlayConfig.limited(toInnings: clamped)
 
         let currentInnings = teams[idx].lineup.innings.count
         if clamped < currentInnings {

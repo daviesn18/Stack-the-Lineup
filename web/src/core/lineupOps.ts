@@ -51,6 +51,11 @@ export function clearPositions(l: Lineup, inningCount = l.innings.length): Lineu
   return { ...rest, innings: Array.from({ length: inningCount }, () => ({ assignments: {} })) };
 }
 
+/** Empties one inning; the rest of the game keeps its positions. */
+export function clearInning(l: Lineup, inning: number): Lineup {
+  return revertToDraft(withInnings(l, l.innings.map((inn, i) => (i === inning ? { assignments: {} } : inn))));
+}
+
 export function toggleAbsent(l: Lineup, playerID: PlayerID): Lineup {
   const base = revertToDraft(l);
   if (base.absentPlayerIDs.includes(playerID)) {
@@ -95,6 +100,12 @@ export function removePlayer(l: Lineup, playerID: PlayerID): Lineup {
       return { assignments: rest };
     }),
   };
+}
+
+/** The lineup with nobody in it, for when the whole roster is cleared (iOS clearAllPlayers). Keeps the game's opponent and date. */
+export function removeAllPlayers(l: Lineup): Lineup {
+  const { defaultTemplateID: _d, ...rest } = revertToDraft(l);
+  return { ...rest, battingOrder: [], absentPlayerIDs: [], innings: l.innings.map(() => ({ assignments: {} })) };
 }
 
 export function finalize(l: Lineup, coachName: string, now = new Date()): Lineup {

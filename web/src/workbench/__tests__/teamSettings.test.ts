@@ -45,6 +45,28 @@ describe('team settings draft', () => {
     expect(paused.outfielderCount).toBe(4);
   });
 
+  it('shows and keeps rules an iPhone turned back on over a web pause', () => {
+    const t = team();
+    const paused = teamFromDraft(t, { ...draftFromTeam(t), fp: false });
+    // The iPhone's own rules, with the web's saved values left behind.
+    const fair = { ...defaultFairPlayConfig(), equalBenchTime: true, minimumFieldingInnings: 2 };
+    const fromPhone = { ...paused, fairPlayConfig: { ...paused.fairPlayConfig, ...fair } };
+    const d = draftFromTeam(fromPhone);
+    expect(d.fp).toBe(true);
+    expect(d.fair).toEqual(fair);
+    expect(railStatus(d).fair).not.toBe('Paused');
+    expect(teamFromDraft(fromPhone, { ...d, name: 'Renamed' }).fairPlayConfig).toEqual(fair);
+  });
+
+  it('stays paused when an iPhone changes only the positions on the field', () => {
+    const t = team();
+    const paused = teamFromDraft(t, { ...draftFromTeam(t), fp: false });
+    const d = draftFromTeam({ ...paused, fairPlayConfig: { ...paused.fairPlayConfig, noPitcher: true, outfielderCount: 4 } });
+    expect(d.fp).toBe(false);
+    expect(d.fair.minimumFieldingInnings).toBe(4);
+    expect(d.fair.noPitcher).toBe(true);
+  });
+
   it('counts changes per setting, one per bracket row', () => {
     const d = draftFromTeam(team());
     const e = { ...d, name: 'X', gameLen: 6, brackets: d.brackets.slice(1).map((r, i) => (i === 0 ? { ...r, max: 80 } : r)) };

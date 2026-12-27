@@ -7,7 +7,7 @@
 import { type CSSProperties } from 'react';
 
 import { openPositions } from '@/core/fairPlay';
-import { clearPositions, shortName } from '@/core/lineupOps';
+import { clearInning, clearPositions, shortName } from '@/core/lineupOps';
 import { isInfield, isOutfield, POSITION_NAMES, type FieldPosition, type Player } from '@/core/model';
 import { status as pitchStatus } from '@/core/pitching';
 import { statusLabel } from '@/print/lineupPdf';
@@ -87,8 +87,13 @@ function AutoFillExtras() {
           </div>
         </details> : <span style={{ flex: 1 }} />}
         <TemplateButtons />
+        {/* Only the Field view shows a single inning. */}
+        {w.defView === 'field' && (
+          <button className="h-link" onClick={() => w.edit((l) => clearInning(l, w.inning), `Inning ${w.inning + 1} cleared`, 10_000)}
+            style={{ alignSelf: 'flex-start', color: C.red, fontSize: 13 }}>Clear inning {w.inning + 1}</button>
+        )}
         <button className="h-link" onClick={() => w.edit((l) => clearPositions(l), 'All positions cleared')}
-          style={{ alignSelf: 'flex-start', color: C.red, fontSize: 13 }}>Clear positions</button>
+          style={{ alignSelf: 'flex-start', color: C.red, fontSize: 13 }}>Clear all positions</button>
       </div>
       {notes && (
         <div role="status" style={{ marginTop: 10, display: 'flex', flexDirection: 'column', gap: 8 }}>

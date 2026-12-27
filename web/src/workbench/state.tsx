@@ -7,7 +7,7 @@ import {
   createContext, useCallback, useContext, useMemo, useRef, useState, type DragEvent, type ReactNode,
 } from 'react';
 
-import { runAutoFill, type AutoFillOutcome } from '@/core/autofillCoordinator';
+import { runAutoFill, scopeLabel, type AutoFillOutcome, type FillScope } from '@/core/autofillCoordinator';
 import { activeFieldPositions, activePlayers, openPositions } from '@/core/fairPlay';
 import { completeBattingOrder, displayPlayers, gridNames, moveBatter, place, unbench } from '@/core/lineupOps';
 import { POSITION_NAMES, type FieldPosition, type Lineup, type LineupTemplate, type Player } from '@/core/model';
@@ -26,7 +26,8 @@ export type HistView = 'players' | 'games' | 'team';
 
 export interface PickerState { inning: number; pos: FieldPosition; x: number; y: number }
 export interface MenuState { pid: string; inning: number; x: number; y: number }
-export interface ToastState { id: number; text: string; before: Lineup | null }
+/** `revision`: the lineupRevision its `before` belongs to. */
+export interface ToastState { id: number; text: string; before: Lineup | null; revision: number }
 type DragSource = { pid: string; from: 'cell' | 'order' };
 /** How a position was set, counted for analytics (see lineup.finalized). */
 export type AssignVia = 'drag' | 'picker' | 'menu' | 'key';
@@ -61,6 +62,8 @@ export interface Workbench extends TeamData {
   prompt: string; setPrompt(p: string): void;
   /** Fills every open spot in every inning; toasts with Undo. */
   autoFill(): void;
+  /** Auto-Fill for one inning, or innings 1 through N (the phone's choices). */
+  fillScope(scope: FillScope): void;
   /** The last Auto-Fill's notes (couldn't fill, or instructions it skipped). */
   fillNotes: AutoFillOutcome | null; clearFillNotes(): void;
 
@@ -73,11 +76,12 @@ export interface Workbench extends TeamData {
   playerModal: PlayerModal;
   setPlayerModal(m: PlayerModal): void;
   /** The New game dialog (archive this game, set up the next). */
-  newGameOpen: boolean;
+  /** 'archive' opens it with archiving this game already switched on. */
+  newGameOpen: boolean | 'archive';
   /** Welcome or What's New reopened from the palette (they open themselves when due). */
   intro: 'welcome' | 'whatsNew' | null;
   setIntro(kind: 'welcome' | 'whatsNew' | null): void;
-  setNewGameOpen(open: boolean): void;
+  setNewGameOpen(open: boolean | 'archive'): void;
   /** Team settings reports unsaved changes here, so leaving the page can ask first. */
   setSettingsDirty(dirty: boolean): void;
   /** Runs `fn` now, or after the coach agrees to drop unsaved team settings. */
@@ -90,6 +94,8 @@ export interface Workbench extends TeamData {
   place(pid: string, inning: number, pos: FieldPosition | null, via: AssignVia): void;
   /** Quick Set: the same placement across several innings at once. */
   placeMany(pid: string, innings: number[], pos: FieldPosition | null, via: AssignVia): void;
+  /** Takes whoever holds a field spot off it, in each of these innings. */
+  clearSpot(pos: FieldPosition, innings: number[]): void;
   /** A grid edit that would change a cell the default template filled, waiting on "Continue?" (iOS). */
   pendingOverride: { message: string; run(): void } | null;
   resolveOverride(go: boolean): void;
@@ -112,7 +118,7 @@ export interface Workbench extends TeamData {
 const Ctx = createContext<Workbench | null>(null);
 
 export function WorkbenchProvider({ children }: { children: ReactNode }) {
-  const { data, editLineup } = useTeam();
+  const { data, editLineup, lineupRevision } = useTeam();
   const { team, players, lineup, gameLogs } = data!;
 
   const [screen, setScreen] = useState<Screen>('home');
@@ -123,22 +129,26 @@ export function WorkbenchProvider({ children }: { children: ReactNode }) {
   const [gameLogId, setGameLogId] = useState<string | null>(null);
   const [prompt, setPrompt] = useState('');
   const [fillNotes, setFillNotes] = useState<AutoFillOutcome | null>(null);
-  const [inning, setInningRaw] = useState(0);
+  const [inningRaw, setInningRaw] = useState(0);
   const [picker, setPicker] = useState<PickerState | null>(null);
   const [menu, setMenu] = useState<MenuState | null>(null);
   const [playerModal, setPlayerModal] = useState<PlayerModal>(null);
-  const [newGameOpen, setNewGameOpen] = useState(false);
+  const [newGameOpen, setNewGameOpen] = useState<boolean | 'archive'>(false);
   const [intro, setIntro] = useState<'welcome' | 'whatsNew' | null>(null);
   const [pendingLeave, setPendingLeave] = useState<(() => void) | null>(null);
   const [pendingOverride, setPendingOverride] = useState<{ message: string; run(): void } | null>(null);
   const settingsDirty = useRef(false);
-  const [toast, setToast] = useState<ToastState | null>(null);
+  const [lastToast, setToast] = useState<ToastState | null>(null);
+  // Undo would put back a lineup from before another device's change, so that change ends it.
+  const toast = lastToast?.before && lastToast.revision !== lineupRevision ? { ...lastToast, before: null } : lastToast;
   const [dropKey, setDropKey] = useState<string | null>(null);
   const [dragging, setDragging] = useState<DragSource | null>(null);
   const drag = useRef<DragSource | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const inningCount = lineup.innings.length;
+  // The game can get shorter on another device.
+  const inning = Math.min(inningRaw, inningCount - 1);
   const setInning = useCallback((i: number) => setInningRaw(Math.max(0, Math.min(inningCount - 1, i))), [inningCount]);
 
   const derived = useMemo(() => {
@@ -161,9 +171,9 @@ export function WorkbenchProvider({ children }: { children: ReactNode }) {
 
   const showToast = useCallback((text: string, before: Lineup | null = null, ms = 5000) => {
     if (toastTimer.current) clearTimeout(toastTimer.current);
-    setToast({ id: Date.now(), text, before });
+    setToast({ id: Date.now(), text, before, revision: lineupRevision });
     toastTimer.current = setTimeout(() => setToast(null), ms);
-  }, []);
+  }, [lineupRevision]);
 
   const edit = useCallback((fn: (l: Lineup) => Lineup, toastText?: string, ms?: number) => {
     const before = lineup;
@@ -172,16 +182,41 @@ export function WorkbenchProvider({ children }: { children: ReactNode }) {
   }, [editLineup, lineup, showToast]);
 
   /** Runs a grid edit now, or after the coach agrees to override the default template. */
-  const guarded = (pid: string, innings: number[], pos: FieldPosition | null, run: () => void) => {
-    const found = innings.map((i) => [i, overrideOf(lineup, data!.templates, pid, i, pos)] as const).find(([, o]) => o);
+  const guarded = (moves: { pid: string; inning: number }[], pos: FieldPosition | null, run: () => void) => {
+    const found = moves.map((m) => ({ ...m, over: overrideOf(lineup, data!.templates, m.pid, m.inning, pos) })).find((m) => m.over);
     if (!found) { run(); return; }
     closeOverlays(); setDropKey(null);
-    setPendingOverride({ message: overrideMessage(found[1]!, found[0], pid, pos, derived.byId), run });
+    setPendingOverride({ message: overrideMessage(found.over!, found.inning, found.pid, pos, derived.byId), run });
   };
 
   const leave = (fn: () => void) => {
     if (screen === 'settings' && settingsDirty.current) setPendingLeave(() => fn);
     else fn();
+  };
+
+  const fillOpen = (scope: FillScope, done?: string) => {
+    closeOverlays();
+    // Innings with open spots put their bench back in play, so Auto-Fill can rebalance around an absence.
+    const short = lineup.innings.map((_, i) => i).filter((i) => (scope.kind === 'inning' ? i === scope.inning : i <= scope.inning)
+      && openPositions(lineup, i, players, team.fairPlayConfig).length > 0);
+    const outcome = runAutoFill({
+      scope, prompt,
+      lineup: unbench(lineup, short), players, config: team.fairPlayConfig, pitchingConfig: team.pitchingConfig, gameLogs,
+    });
+    setFillNotes(outcome.incompleteMessage || outcome.noticeMessage ? outcome : null);
+    if (outcome.promptUse) {
+      // The web has no on-device model, so the source is always the deterministic parser.
+      signal('autofill.nl_prompt_used', {
+        source: 'deterministic', constraintCount: outcome.promptUse.constraintCount, patternRule: outcome.promptUse.benchPairing,
+      });
+    }
+    signal('autofill.used', { mode: scope.kind === 'inning' ? 'inning' : 'range', filledCount: outcome.filledCount, unfilledCount: outcome.unfilledCount });
+    if (outcome.filledCount === 0) {
+      showToast(outcome.unfilledCount ? 'No open spots could be filled' : `Nothing to fill: every position is covered in ${scopeLabel(scope)}`);
+      return;
+    }
+    // 10s, as on iOS: a whole-game fill is the edit most worth a second look.
+    edit(() => outcome.lineup, done ?? outcome.undoMessage, 10_000);
   };
 
   const wb: Workbench = {
@@ -199,27 +234,9 @@ export function WorkbenchProvider({ children }: { children: ReactNode }) {
     showInning: (i) => leave(() => { closeOverlays(); setScreen('game'); setStep(3); setDefView('field'); setInning(i); }),
 
     prompt, setPrompt,
-    autoFill: () => {
-      closeOverlays();
-      // Innings with open spots put their bench back in play, so Auto-Fill can rebalance around an absence.
-      const short = lineup.innings.map((_, i) => i).filter((i) => openPositions(lineup, i, players, team.fairPlayConfig).length > 0);
-      const outcome = runAutoFill({
-        scope: { kind: 'through', inning: lineup.innings.length - 1 }, prompt,
-        lineup: unbench(lineup, short), players, config: team.fairPlayConfig, pitchingConfig: team.pitchingConfig, gameLogs,
-      });
-      setFillNotes(outcome.incompleteMessage || outcome.noticeMessage ? outcome : null);
-      if (outcome.promptUse) {
-        // The web has no on-device model, so the source is always the deterministic parser.
-        signal('autofill.nl_prompt_used', {
-          source: 'deterministic', constraintCount: outcome.promptUse.constraintCount, patternRule: outcome.promptUse.benchPairing,
-        });
-      }
-      signal('autofill.used', { mode: 'range', filledCount: outcome.filledCount, unfilledCount: outcome.unfilledCount });
-      if (outcome.filledCount === 0) { showToast('Nothing to fill: every position is covered'); return; }
-      const n = activePlayers(lineup, players).length;
-      // 10s, as on iOS: a whole-game fill is the edit most worth a second look.
-      edit(() => outcome.lineup, `Filled ${lineup.innings.length} innings for ${n} players`, 10_000);
-    },
+    autoFill: () => fillOpen({ kind: 'through', inning: lineup.innings.length - 1 },
+      `Filled ${lineup.innings.length} innings for ${activePlayers(lineup, players).length} players`),
+    fillScope: (scope) => fillOpen(scope),
     fillNotes, clearFillNotes: () => setFillNotes(null),
 
     picker,
@@ -254,14 +271,18 @@ export function WorkbenchProvider({ children }: { children: ReactNode }) {
       if (discard && fn) { settingsDirty.current = false; fn(); }
     },
 
-    place: (pid, i, pos, via) => guarded(pid, [i], pos, () => {
+    place: (pid, i, pos, via) => guarded([{ pid, inning: i }], pos, () => {
       closeOverlays(); setDropKey(null); tally(`assign.${via}`); editLineup((l) => place(l, pid, i, pos));
     }),
-    placeMany: (pid, innings, pos, via) => guarded(pid, innings, pos, () => {
+    placeMany: (pid, innings, pos, via) => guarded(innings.map((inning) => ({ pid, inning })), pos, () => {
       closeOverlays(); setDropKey(null); tally(`assign.${via}`);
       if (innings.length > 1) signal('quickset.applied', { inningCount: innings.length });
       editLineup((l) => innings.reduce((acc, i) => place(acc, pid, i, pos), l));
     }),
+    clearSpot: (pos, innings) => {
+      const held = innings.flatMap((inning) => { const p = derived.holders[inning]?.get(pos); return p ? [{ pid: p.id, inning }] : []; });
+      guarded(held, null, () => { closeOverlays(); editLineup((l) => held.reduce((acc, m) => place(acc, m.pid, m.inning, null), l)); });
+    },
     pendingOverride,
     resolveOverride: (go) => {
       const run = pendingOverride?.run;

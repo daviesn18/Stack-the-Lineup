@@ -62,11 +62,16 @@ export async function loadFullTeam(data: TeamData): Promise<Team> {
   };
 }
 
+/** The team's .stlteam file: its name and what goes in it. */
+export async function teamFile(data: TeamData, appVersion: string): Promise<{ filename: string; text: string }> {
+  const team = await loadFullTeam(data);
+  return { filename: stlTeamFilename(team.name), text: writeStlTeam(team, appVersion) };
+}
+
 /** Builds the .stlteam file and hands it to the browser as a download. */
 export async function downloadTeamFile(data: TeamData): Promise<string> {
-  const team = await loadFullTeam(data);
-  const filename = stlTeamFilename(team.name);
-  const blob = new Blob([writeStlTeam(team, WEB_APP_VERSION)], { type: 'application/octet-stream' });
+  const { filename, text } = await teamFile(data, WEB_APP_VERSION);
+  const blob = new Blob([text], { type: 'application/octet-stream' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;

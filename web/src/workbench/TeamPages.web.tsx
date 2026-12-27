@@ -222,7 +222,8 @@ export function ImportPage() {
       </button>
       <h1 style={{ margin: 0, fontSize: 28, fontWeight: 700, letterSpacing: '-0.015em' }}>Import a team from iPhone</h1>
       <p style={{ margin: '6px 0 24px', fontSize: 14, lineHeight: 1.5, color: SUB }}>
-        Bring over the roster, rules, schedule, templates and game history. The web will not sync with iPhone until a future update.
+        For a team kept only on your iPhone or in iCloud. You get its roster, rules, schedule, templates and game history as a
+        separate copy, so later changes on one won&apos;t show on the other. Teams in your account sync by themselves and don&apos;t need importing.
       </p>
 
       <input ref={fileInput} type="file" accept=".stlteam" hidden onChange={(e) => { void read(e.target.files?.[0]); e.target.value = ''; }} />
@@ -278,7 +279,7 @@ export function ImportPage() {
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8, padding: '0 20px 20px' }}>
               {preview.notes.map((n) => <Note key={n} kind="warn">{n}</Note>)}
               {conflict === 'alreadyYours' && (
-                <Note kind="warn">You already have this team here. Replacing it deletes everything and puts this file in its place.</Note>
+                <Note kind="warn">This team is already in your account. Replacing it deletes everything in it, on every device, and puts this file in its place.</Note>
               )}
               {conflict === 'ownedElsewhere' && (
                 <Note kind="warn">Another coach already imported this team. Continue to create a new, standalone team.</Note>
@@ -288,7 +289,7 @@ export function ImportPage() {
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, padding: '14px 20px', borderTop: `1px solid ${BORDER}` }}>
             <SecondaryButton onClick={() => router.replace('/')}>Cancel</SecondaryButton>
             {conflict === null && <PrimaryButton height={32} onClick={() => void run('new')} disabled={busy}>{busy ? 'Importing…' : 'Import team'}</PrimaryButton>}
-            {conflict === 'alreadyYours' && <PrimaryButton height={32} color={C.red} onClick={() => void run('replace')} disabled={busy}>Replace my web copy</PrimaryButton>}
+            {conflict === 'alreadyYours' && <PrimaryButton height={32} color={C.red} onClick={() => void run('replace')} disabled={busy}>Replace team</PrimaryButton>}
             {conflict === 'ownedElsewhere' && <PrimaryButton height={32} onClick={() => void run('copy')} disabled={busy}>Import my own copy</PrimaryButton>}
           </div>
         </div>

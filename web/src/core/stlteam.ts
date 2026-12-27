@@ -262,7 +262,9 @@ function fairPlayConfig(v: unknown): FairPlayConfig {
   const d = defaultFairPlayConfig();
   const b = (k: keyof FairPlayConfig) => field(() => bool(o[k]), d[k] as boolean);
   const n = (k: keyof FairPlayConfig) => field(() => int(o[k]), d[k] as number);
+  const paused = optional(o.pausedRules, pausedRules);
   return {
+    ...(paused && { pausedRules: paused }),
     noPitcher: b('noPitcher'),
     noCatcher: b('noCatcher'),
     outfielderCount: n('outfielderCount'),
@@ -280,6 +282,20 @@ function fairPlayConfig(v: unknown): FairPlayConfig {
       d.leagueRuleset,
     ),
   };
+}
+
+/** FairPlayConfig.PausedRules: every field optional, one bad value drops them all. */
+function pausedRules(v: unknown): NonNullable<FairPlayConfig['pausedRules']> {
+  const o = obj(v);
+  const kept: Record<string, boolean | number> = {};
+  for (const k of ['noConsecutiveBench', 'noConsecutivePosition', 'equalBenchTime', 'noRepeatPositions']) {
+    if (o[k] != null) kept[k] = bool(o[k]);
+  }
+  for (const k of ['minimumFieldingInnings', 'minimumInfieldInnings', 'minimumOutfieldInnings',
+    'catcherToPitcherThreshold', 'pitcherToCatcherThreshold']) {
+    if (o[k] != null) kept[k] = int(o[k]);
+  }
+  return kept;
 }
 
 function positionLock(v: unknown): PositionLock {
