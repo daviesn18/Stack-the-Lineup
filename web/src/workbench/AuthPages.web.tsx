@@ -9,10 +9,12 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'rea
 
 import { useAuth } from '@/data/auth';
 import { authMessage } from '@/data/authMessage';
+import { captcha } from '@/data/botCheck';
 import { needsPassword, parseConfirmLink } from '@/data/confirmLink';
 import { createAccount, MIN_PASSWORD, resendConfirmation, signInWithEmail } from '@/data/emailAccount';
 import { arrivedVia, oauthError, supabase } from '@/data/supabase';
 
+import { useBotCheck } from './BotCheck';
 import { Field, Input } from './controls';
 import { oauthMessage } from './oauthMessage';
 import { Icon } from './Icon';
@@ -33,6 +35,7 @@ export function SignInPage({ joining = false }: { joining?: boolean } = {}) {
   // An Apple or Google sign-in that bounced back shows its reason once.
   const [error, setError] = useState<string | null>(() => oauthMessage(oauthError));
   const [provider, setProvider] = useState<Provider | null>(null);
+  const bot = useBotCheck();
   const go = (m: typeof mode) => { setMode(m); setError(null); };
 
   async function continueWith(p: Provider) {
@@ -49,7 +52,7 @@ export function SignInPage({ joining = false }: { joining?: boolean } = {}) {
     e.preventDefault();
     if (!ready || busy) return;
     setBusy(true); setError(null);
-    const result = await (creating ? createAccount : signInWithEmail)(email, password);
+    const result = await (creating ? createAccount : signInWithEmail)(email, password, await bot.getToken());
     setBusy(false);
     if (result.kind === 'confirm') go('confirm');
     else if (result.kind === 'failed') setError(result.message);
@@ -59,7 +62,9 @@ export function SignInPage({ joining = false }: { joining?: boolean } = {}) {
     e.preventDefault();
     if (!email.trim()) return;
     setBusy(true); setError(null);
-    const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), { redirectTo: window.location.origin });
+    const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), {
+      redirectTo: window.location.origin, ...captcha(await bot.getToken()),
+    });
     setBusy(false);
     if (error) setError(authMessage(error)); else go('sent');
   }
@@ -85,6 +90,7 @@ export function SignInPage({ joining = false }: { joining?: boolean } = {}) {
             <Input type="password" value={password} onChange={setPassword} autoComplete={creating ? 'new-password' : 'current-password'} height={40} />
           </Field>
           {error && <ErrorNote>{error}</ErrorNote>}
+          {bot.view}
           <Submit busy={busy} disabled={!ready}>{creating ? 'Create account' : 'Sign in'}</Submit>
           <LinkButton onClick={() => go(creating ? 'signIn' : 'create')} center>
             {creating ? 'Already have an account? Sign in' : 'New here? Create an account'}
@@ -97,6 +103,7 @@ export function SignInPage({ joining = false }: { joining?: boolean } = {}) {
           <Heading title="Reset your password" sub="Enter your email and we'll send you a link to choose a new password." />
           <Field label="Email"><Input type="email" value={email} onChange={setEmail} autoComplete="email" autoFocus height={40} /></Field>
           {error && <ErrorNote>{error}</ErrorNote>}
+          {bot.view}
           <Submit busy={busy} disabled={!email.trim()}>Send reset link</Submit>
           <LinkButton onClick={() => go('signIn')} center>Back to sign in</LinkButton>
         </form>
@@ -121,12 +128,13 @@ export function SignInPage({ joining = false }: { joining?: boolean } = {}) {
 function ConfirmSent({ email, joining, onSignIn, onReset }: { email: string; joining: boolean; onSignIn(): void; onReset(): void }) {
   const [busy, setBusy] = useState(false);
   const [again, setAgain] = useState(false);
+  const bot = useBotCheck();
   const [error, setError] = useState<string | null>(null);
 
   async function resend() {
     if (busy) return;
     setBusy(true); setError(null); setAgain(false);
-    const failure = await resendConfirmation(email);
+    const failure = await resendConfirmation(email, await bot.getToken());
     setBusy(false);
     if (failure) setError(failure); else setAgain(true);
   }
@@ -143,6 +151,7 @@ function ConfirmSent({ email, joining, onSignIn, onReset }: { email: string; joi
       </p>
       {error && <ErrorNote>{error}</ErrorNote>}
       {again && <p role="status" style={{ margin: 0, fontSize: 13, color: SUB }}>Sent. It can take a minute to arrive.</p>}
+      {bot.view}
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 18 }}>
         <LinkButton onClick={() => void resend()}>{busy ? 'Sending…' : 'Send it again'}</LinkButton>
         <LinkButton onClick={onSignIn}>Sign in</LinkButton>

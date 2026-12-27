@@ -103,6 +103,9 @@ nonisolated enum AuthErrorWording {
         if text.contains("signups not allowed") || text.contains("signup_disabled") || (text.contains("sign-ups") && text.contains("disabled")) {
             return "New accounts aren't open yet. If you were invited, sign in with the email address the invite went to."
         }
+        if text.contains("captcha") {
+            return "We couldn't check that you're not a bot. Check your connection and try again."
+        }
         if text.contains("user already registered") {
             return "There's already an account with that email. Sign in instead, or reset your password."
         }

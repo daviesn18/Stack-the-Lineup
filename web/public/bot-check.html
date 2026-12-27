@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<!-- Opened by the iPhone and Android apps in a small web view. Tells the app
+     {type:'interactive'} when the coach has a box to tick, then
+     {type:'done', token} with a null token when the check couldn't run. -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Bot check</title>
+  <style>html, body { margin: 0; background: transparent; }</style>
+  <script src="/bot-check.js"></script>
+</head>
+<body>
+  <div id="check"></div>
+  <script>
+    function tell(message) {
+      var text = JSON.stringify(message);
+      var ios = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.botCheck;
+      if (ios) ios.postMessage(text);
+      else if (window.ReactNativeWebView) window.ReactNativeWebView.postMessage(text);
+    }
+    window.stlBotCheck(document.getElementById('check'), function () { tell({ type: 'interactive' }); })
+      .then(function (token) { tell({ type: 'done', token: token }); });
+  </script>
+</body>
+</html>

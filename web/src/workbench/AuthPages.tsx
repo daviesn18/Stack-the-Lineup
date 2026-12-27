@@ -7,12 +7,14 @@ import Svg, { Path } from 'react-native-svg';
 
 import { useAuth } from '@/data/auth';
 import { authMessage } from '@/data/authMessage';
+import { captcha } from '@/data/botCheck';
 import { createAccount, MIN_PASSWORD, resendConfirmation, signInWithEmail } from '@/data/emailAccount';
 import { continueWith, type Provider } from '@/data/oauth';
 import { supabase } from '@/data/supabase';
 import { Body, Button, Card, Field, Notice, Page, Title, usePalette } from '@/ui/kit';
 import { Text } from '@/ui/text';
 
+import { useBotCheck } from './BotCheck';
 import { oauthMessage } from './oauthMessage';
 
 /** `joining`: signing in on the way to a team invite. It opens on Create account, as the iPhone does. */
@@ -25,6 +27,7 @@ export function SignInPage({ joining = false }: { joining?: boolean }) {
   const [provider, setProvider] = useState<Provider | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
+  const bot = useBotCheck();
   const waiting = busy || provider !== null;
   const creating = mode === 'create';
   const ready = !!email.trim() && (creating ? password.length >= MIN_PASSWORD : !!password);
@@ -44,7 +47,7 @@ export function SignInPage({ joining = false }: { joining?: boolean }) {
   async function submit() {
     if (!ready || waiting) return;
     setBusy(true); setError(null); setInfo(null);
-    const result = await (creating ? createAccount : signInWithEmail)(email, password);
+    const result = await (creating ? createAccount : signInWithEmail)(email, password, await bot.getToken());
     setBusy(false);
     if (result.kind === 'failed') setError(result.message);
     else if (result.kind === 'confirm') {
@@ -55,7 +58,7 @@ export function SignInPage({ joining = false }: { joining?: boolean }) {
 
   async function resend() {
     setBusy(true); setError(null); setInfo(null);
-    const failure = await resendConfirmation(email);
+    const failure = await resendConfirmation(email, await bot.getToken());
     setBusy(false);
     if (failure) setError(failure); else setInfo('Sent. It can take a minute to arrive.');
   }
@@ -64,7 +67,7 @@ export function SignInPage({ joining = false }: { joining?: boolean }) {
     if (!email.trim()) { setError('Enter your email first, then choose Forgot password.'); return; }
     setBusy(true); setError(null); setInfo(null);
     // The emailed link opens the web, where the new password is chosen.
-    const { error } = await supabase.auth.resetPasswordForEmail(email.trim());
+    const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), captcha(await bot.getToken()));
     setBusy(false);
     if (error) setError(authMessage(error));
     else setInfo(`If ${email.trim()} has an account, a reset link is on its way. Choose the new password on the web, then sign in here.`);
@@ -80,6 +83,7 @@ export function SignInPage({ joining = false }: { joining?: boolean }) {
         </Body>
         {error && <Notice kind="error">{error}</Notice>}
         {info && <Notice>{info}</Notice>}
+        {bot.view}
         <Button title="I've confirmed, sign in" onPress={() => void submit()} busy={busy} disabled={waiting} />
         <Button title="Send the email again" kind="secondary" onPress={() => void resend()} disabled={waiting} />
         <Button title="Back to sign in" kind="secondary" onPress={() => go('signIn')} disabled={waiting} />
@@ -114,6 +118,7 @@ export function SignInPage({ joining = false }: { joining?: boolean }) {
           autoCapitalize="none" autoCorrect={false} />
         <Field key={mode} label={creating ? `Password (at least ${MIN_PASSWORD} characters)` : 'Password'} value={password} onChangeText={setPassword}
           secureTextEntry autoComplete={creating ? 'new-password' : 'current-password'} onSubmitEditing={() => void submit()} />
+        {bot.view}
         <Button title={creating ? 'Create account' : 'Sign in'} onPress={() => void submit()} busy={busy} disabled={!ready || waiting} />
         {!creating && <Button title="Forgot password" kind="secondary" onPress={() => void resetPassword()} disabled={waiting} />}
       </Card>
