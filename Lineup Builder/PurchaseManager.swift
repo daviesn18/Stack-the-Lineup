@@ -142,6 +142,16 @@ class PurchaseManager: ObservableObject {
         // to real StoreKit. #if DEBUG, so it never exists in a shipping build.
         if let override = proTestingOverride { return override }
         #endif
+        // Pro on the coach's account (web, or another Apple ID), from the last
+        // answer cached on the device; refreshAccountPro keeps it current.
+        let appStorePro = await appStoreGrantsPro()
+        let accountPro = AccountPro.cachedGrantsPro()
+        Log.purchase.info("Pro: App Store \(appStorePro, privacy: .public), account \(accountPro, privacy: .public)")
+        return appStorePro || accountPro
+    }
+
+    /// Pro from this device's App Store purchases alone, whatever the account says.
+    nonisolated static func appStoreGrantsPro() async -> Bool {
         // Any active/owned entitlement for the legacy purchase OR the
         // subscription grants Pro. currentEntitlements already excludes expired
         // subscriptions and refunded purchases, so presence here is sufficient.
@@ -166,13 +176,10 @@ class PurchaseManager: ObservableObject {
         // a sandbox account with no purchase, or a first launch before sync all
         // look like. It is NOT the same as owning a product we didn't match,
         // which would show seen > 0 with granting false.
-        // Pro on the coach's account (web, or another Apple ID), from the last
-        // answer cached on the device; refreshAccountPro keeps it current.
-        let accountPro = AccountPro.cachedGrantsPro()
         Log.purchase.info(
-            "Entitlement check: seen \(seen, privacy: .public), unverified \(unverified, privacy: .public), pro \(granting, privacy: .public), account \(accountPro, privacy: .public)"
+            "Entitlement check: seen \(seen, privacy: .public), unverified \(unverified, privacy: .public), pro \(granting, privacy: .public)"
         )
-        return granting || accountPro
+        return granting
     }
 
     /// Whether Pro is a subscription that goes on charging, from the App Store
@@ -233,6 +240,43 @@ class PurchaseManager: ObservableObject {
             AccountPro.save(fresh)
         }
         accountResolved = true
+        await checkEntitlement()
+        if let userID { await pullProOntoAccount(userID: userID) }
+    }
+
+    /// Accounts the server has already looked up this launch, so a purchase it
+    /// doesn't accept (a TestFlight one, in production) isn't asked about again
+    /// every time the app comes to the front.
+    private var pulledAccounts: Set<UUID> = []
+
+    /// Puts Pro this device has from the App Store onto the signed-in coach's
+    /// account when it isn't there yet. Without it, someone who paid before 4.0
+    /// and signs in has Pro here but not on the web, and the server refuses
+    /// their invites: RevenueCat merges the purchase at sign-in but doesn't
+    /// tell the server.
+    ///
+    /// The steps are parameters so tests can run it without StoreKit or a server.
+    func pullProOntoAccount(
+        userID: UUID,
+        appStorePro: () async -> Bool = { await PurchaseManager.appStoreGrantsPro() },
+        ready: (UUID) async -> Bool = { await RevenueCatSync.isReady(for: $0) },
+        askServer: () async -> Bool = { await AccountPro.requestServerRefresh() },
+        fetch: (String) async -> AccountPro.Snapshot? = { await AccountPro.fetch(userID: $0) }
+    ) async {
+        let id = userID.uuidString.lowercased()
+        // The account's answer must be in, and be "not Pro".
+        guard !pulledAccounts.contains(userID),
+              let known = AccountPro.cached(), known.userID == id, !known.grantsPro(at: .now),
+              await appStorePro(), await ready(userID) else { return }
+        // Marked before asking, so an overlapping call doesn't ask twice.
+        guard pulledAccounts.insert(userID).inserted else { return }
+        guard await askServer(), let fresh = await fetch(id) else {
+            pulledAccounts.remove(userID)  // offline: try again next time
+            return
+        }
+        // Signed out, or someone else signed in, while we waited.
+        guard AccountPro.cached()?.userID == id else { return }
+        AccountPro.save(fresh)
         await checkEntitlement()
     }
 
@@ -372,10 +416,13 @@ class PurchaseManager: ObservableObject {
     /// to RevenueCat again, then waits for the account to show it. False when
     /// it hasn't arrived after about 20 seconds.
     func linkPurchaseToAccount(userID: UUID) async -> Bool {
+        _ = await RevenueCatSync.isReady(for: userID)
         await RevenueCatSync.syncPurchases()
         let id = userID.uuidString.lowercased()
         for attempt in 0..<10 {
             if attempt > 0 { try? await Task.sleep(for: .seconds(2)) }
+            // RevenueCat doesn't always send the server a webhook, so ask.
+            if attempt % 3 == 0 { _ = await AccountPro.requestServerRefresh() }
             if let fresh = await AccountPro.fetch(userID: id) {
                 AccountPro.save(fresh)
                 if fresh.grantsPro(at: .now) {
@@ -399,6 +446,11 @@ class PurchaseManager: ObservableObject {
             await checkEntitlement()
             if isPro {
                 Analytics.signal("pro.restored")
+                // Signed in: put what was just restored on the account too.
+                if let id = AccountPro.cached()?.userID, let userID = UUID(uuidString: id) {
+                    pulledAccounts.remove(userID)
+                    await pullProOntoAccount(userID: userID)
+                }
             } else {
                 purchaseError = "No previous purchase found for this Apple ID."
             }

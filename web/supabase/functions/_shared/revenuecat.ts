@@ -1,5 +1,5 @@
-// RevenueCat → entitlements: the pure parts of the revenuecat-webhook
-// function, kept here so Node's tests run them unchanged.
+// RevenueCat → entitlements: the shared parts of the revenuecat-webhook and
+// pro-refresh functions, kept here so Node's tests run them unchanged.
 //
 // The webhook never trusts the event's own fields for access. It takes the
 // account ids from the event, re-reads each customer from RevenueCat's REST API
@@ -204,4 +204,51 @@ export async function authMismatch(header: string | null, expected: string) {
     expectedTokenLength: authToken(expected).length,
     expectedFingerprint: await fingerprint(expected),
   };
+}
+
+export interface RefreshDeps {
+  apiKey: string;
+  allowSandbox: boolean;
+  fetch: (url: string, init: { headers: Record<string, string> }) => Promise<{ ok: boolean; status: number; json: () => Promise<unknown> }>;
+  /** Calls apply_revenuecat_entitlement with the service role. */
+  apply: (args: Record<string, unknown>) => PromiseLike<{ data: unknown; error: { code?: string; message: string } | null }>;
+}
+
+export type RefreshResult =
+  /** outcome: pro, free, kept_manual, stale or no_account (see apply_revenuecat_entitlement). */
+  | { ok: true; outcome: string }
+  /** detail goes to the function log only. */
+  | { ok: false; httpStatus: number; error: string; upstreamStatus?: number; detail: string };
+
+/**
+ * Re-reads one coach's RevenueCat customer and saves what it says. Shared by
+ * revenuecat-webhook (RevenueCat tells us something changed) and pro-refresh
+ * (a signed-in app asks), so both follow exactly the same rules.
+ */
+export async function refreshEntitlement({ revenueCatId, userId }: Account, deps: RefreshDeps): Promise<RefreshResult> {
+  const res = await deps.fetch(`https://api.revenuecat.com/v1/subscribers/${encodeURIComponent(revenueCatId)}`, {
+    headers: { Authorization: `Bearer ${deps.apiKey}`, Accept: 'application/json' },
+  });
+  if (!res.ok) {
+    return { ok: false, httpStatus: 502, error: 'RevenueCat read failed', upstreamStatus: res.status, detail: `subscriber read failed ${res.status}` };
+  }
+  let state;
+  try {
+    state = entitlementFromSubscriber(await res.json(), { allowSandbox: deps.allowSandbox });
+  } catch (e) {
+    return { ok: false, httpStatus: 502, error: 'Unreadable RevenueCat response', detail: `unreadable subscriber ${String(e)}` };
+  }
+  const { data, error } = await deps.apply({
+    p_user_id: userId,
+    p_is_pro: state.isPro,
+    p_expires_at: state.expiresAt,
+    p_store: state.store,
+    p_product_id: state.productId,
+    p_management_url: state.managementUrl,
+    p_as_of: state.asOf,
+  });
+  if (error) {
+    return { ok: false, httpStatus: 500, error: 'Entitlement write failed', detail: `apply failed ${error.code} ${error.message}` };
+  }
+  return { ok: true, outcome: String(data) };
 }

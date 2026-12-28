@@ -99,4 +99,18 @@ nonisolated enum AccountPro {
             return nil
         }
     }
+
+    /// Asks the server to re-read the signed-in coach's Pro from RevenueCat
+    /// (the pro-refresh Edge Function) and save it to their row. False when it
+    /// couldn't, e.g. offline. It answers for whoever is signed in and takes no
+    /// input, so it can't grant Pro that isn't paid for.
+    static func requestServerRefresh() async -> Bool {
+        do {
+            try await supabase.functions.invoke("pro-refresh")
+            return true
+        } catch {
+            Log.purchase.error("Account Pro refresh failed: \(error.localizedDescription, privacy: .public)")
+            return false
+        }
+    }
 }
