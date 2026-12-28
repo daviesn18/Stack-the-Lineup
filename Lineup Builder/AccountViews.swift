@@ -161,84 +161,18 @@ nonisolated enum DeleteAccountText {
     }
 }
 
-// MARK: - Sign-in sheet
+// MARK: - Apple and Google
 
-struct SignInView: View {
+/// The two provider buttons, on the sign-in screen and in first-time setup.
+struct SignInProviderButtons: View {
     @EnvironmentObject private var account: AccountManager
-    @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var colorScheme
-
-    private enum Mode { case signIn, create, reset }
-    @State private var mode: Mode
-
-    /// A team invite waiting on this account (Merge 4): the screen opens on
-    /// Create Account when `startCreating`, and an email sign-up carries the
-    /// invite so the coach joins after confirming.
-    private let invite: String?
-
-    init(startCreating: Bool = false, invite: String? = nil) {
-        _mode = State(initialValue: startCreating ? .create : .signIn)
-        self.invite = invite
-    }
-    @State private var email = ""
-    @State private var password = ""
-    @State private var busy = false
-    @State private var error: String?
-    @State private var notice: String?
+    @Binding var busy: Bool
+    @Binding var error: String?
+    var onStart: () -> Void = {}
     @State private var appleNonce = ""
-    @StateObject private var botCheck = BotCheck()
-    @FocusState private var focused: Field?
-    private enum Field { case email, password }
 
     var body: some View {
-        ScrollView {
-                VStack(spacing: 20) {
-                    Text(mode == .reset
-                         ? "Enter your email and we'll send a link to choose a new password."
-                         : invite != nil && mode == .create
-                         ? "Make a free account to join the team. Your teams on this iPhone stay as they are."
-                         : "Use the same account on iPhone, iPad and app.stackthelineup.com.")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .multilineTextAlignment(.center)
-                        .fixedSize(horizontal: false, vertical: true)
-
-                    if mode != .reset {
-                        providerButtons
-                        orDivider
-                    }
-                    emailForm
-
-                    if let error {
-                        Label(error, systemImage: "exclamationmark.triangle.fill")
-                            .font(.footnote)
-                            .foregroundStyle(.red)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    if let notice {
-                        Label(notice, systemImage: "envelope.badge")
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-                .padding(20)
-                .frame(maxWidth: 440)
-                .frame(maxWidth: .infinity)
-            }
-        .navigationTitle(mode == .create ? "Create Account" : mode == .reset ? "Reset Password" : "Sign In")
-        .navigationBarTitleDisplayMode(.inline)
-        // Signed in: back to Settings, which now shows the account.
-        .onChange(of: account.isSignedIn) { _, signedIn in
-            if signedIn { dismiss() }
-        }
-    }
-
-    // MARK: Apple and Google
-
-    private var providerButtons: some View {
         VStack(spacing: 12) {
             SignInWithAppleButton(.continue) { request in
                 appleNonce = SignInNonce.random()
@@ -276,6 +210,97 @@ struct SignInView: View {
             }
             .buttonStyle(.plain)
             .disabled(busy)
+        }
+    }
+
+    private func run(_ step: @escaping () async throws -> Void) {
+        busy = true
+        error = nil
+        onStart()
+        Task {
+            do {
+                try await step()
+            } catch {
+                self.error = AccountError.coachMessage(for: error)
+            }
+            busy = false
+        }
+    }
+}
+
+// MARK: - Sign-in sheet
+
+struct SignInView: View {
+    @EnvironmentObject private var account: AccountManager
+    @Environment(\.dismiss) private var dismiss
+
+    private enum Mode { case signIn, create, reset }
+    @State private var mode: Mode
+
+    /// A team invite waiting on this account (Merge 4): the screen opens on
+    /// Create Account when `startCreating`, and an email sign-up carries the
+    /// invite so the coach joins after confirming.
+    private let invite: String?
+    /// First-time setup shows Apple and Google on the screen before this one.
+    private let emailOnly: Bool
+
+    init(startCreating: Bool = false, invite: String? = nil, emailOnly: Bool = false) {
+        self.emailOnly = emailOnly
+        _mode = State(initialValue: startCreating ? .create : .signIn)
+        self.invite = invite
+    }
+    @State private var email = ""
+    @State private var password = ""
+    @State private var busy = false
+    @State private var error: String?
+    @State private var notice: String?
+    @StateObject private var botCheck = BotCheck()
+    @FocusState private var focused: Field?
+    private enum Field { case email, password }
+
+    var body: some View {
+        ScrollView {
+                VStack(spacing: 20) {
+                    Text(mode == .reset
+                         ? "Enter your email and we'll send a link to choose a new password."
+                         : invite != nil && mode == .create
+                         ? "Make a free account to join the team. Your teams on this iPhone stay as they are."
+                         : "Use the same account on iPhone, iPad and app.stackthelineup.com.")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+
+                    if mode != .reset && !emailOnly {
+                        SignInProviderButtons(busy: $busy, error: $error, onStart: { notice = nil })
+                        orDivider
+                    }
+                    emailForm
+
+                    if let error {
+                        Label(error, systemImage: "exclamationmark.triangle.fill")
+                            .font(.footnote)
+                            .foregroundStyle(.red)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    if let notice {
+                        Label(notice, systemImage: "envelope.badge")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .padding(20)
+                .frame(maxWidth: 440)
+                .frame(maxWidth: .infinity)
+            }
+        .navigationTitle(mode == .create ? "Create Account" : mode == .reset ? "Reset Password" : "Sign In")
+        .navigationBarTitleDisplayMode(.inline)
+        // Signed in: back to Settings, which now shows the account.
+        .onChange(of: account.isSignedIn) { _, signedIn in
+            if signedIn { dismiss() }
         }
     }
 
@@ -332,7 +357,7 @@ struct SignInView: View {
                     Spacer()
                     Button("Create account") { switchTo(.create) }
                 } else {
-                    Button("Back to sign in") { switchTo(.signIn) }
+                    Button(emailOnly && mode == .create ? "Have an account? Sign in" : "Back to sign in") { switchTo(.signIn) }
                     Spacer()
                 }
             }

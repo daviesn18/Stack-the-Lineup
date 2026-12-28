@@ -188,7 +188,9 @@ struct ContentView: View {
         // New-user welcome cards — full screen cover so the dim overlay fills
         // edge-to-edge without the sheet's card handle chrome.
         .fullScreenCover(isPresented: $showingWelcome) {
-            WelcomeCardsView()
+            WelcomeCardsView(teamIncoming: teamIncoming)
+                .environmentObject(store)
+                .environmentObject(AccountManager.shared)
         }
         .sheet(isPresented: $showingWhatsNew) {
             if let content = whatsNewContent {
@@ -545,6 +547,12 @@ struct ContentView: View {
             rootRecordName: rootRecordName,
             teamIDsBefore: Set(store.teams.map { $0.id })
         )
+    }
+
+    /// A team is on its way from outside the app: an invite, or a shared file.
+    private var teamIncoming: Bool {
+        store.pendingInviteToken != nil || pendingTeamImport != nil
+            || shareJoinPhase != .idle || store.pendingRosterImport.isActive
     }
 
     // MARK: - Tour State

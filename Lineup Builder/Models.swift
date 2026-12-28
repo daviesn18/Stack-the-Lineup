@@ -3282,7 +3282,8 @@ class LineupStore: ObservableObject {
     /// Creates a team and makes it active. Pass `gameInningCount` to set the
     /// game length as part of the same save — following it with
     /// `updateGameInningCount` costs a second full-team upload.
-    func addTeam(name: String, color: Color = .blue, gameInningCount: Int? = nil) {
+    /// `replacing` is the empty default team this one takes the place of.
+    func addTeam(name: String, color: Color = .blue, gameInningCount: Int? = nil, replacing blank: UUID? = nil) {
         var newTeam = Team()
         newTeam.name = name
         newTeam.color = color
@@ -3292,6 +3293,7 @@ class LineupStore: ObservableObject {
         if let gameInningCount {
             applyGameInningCount(gameInningCount, at: teams.count - 1)
         }
+        if let blank { deleteTeam(id: blank, signal: false) }
         Analytics.signal("team.created", parameters: [
             "teamCount": "\(teams.count)",
             "storage": toAccount ? "account" : "cloudkit",

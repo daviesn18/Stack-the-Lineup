@@ -123,7 +123,7 @@ struct DuoPlayersColumn: View {
                 ContentUnavailableView(
                     "No Players Yet",
                     systemImage: "person.badge.plus",
-                    description: Text("Add players one at a time, paste your whole roster at once, or import from GameChanger.")
+                    description: Text("Add manually or import from GameChanger")
                 )
                 .listRowBackground(Color.clear)
             } else {
