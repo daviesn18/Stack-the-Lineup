@@ -13,6 +13,7 @@
 //  change the account sync runs so the coaches list is the server's.
 //
 
+import Supabase
 import SwiftUI
 
 struct AccountSharingView: View {
@@ -20,6 +21,7 @@ struct AccountSharingView: View {
 
     @EnvironmentObject var store: LineupStore
     @EnvironmentObject var purchaseManager: PurchaseManager
+    @ObservedObject private var account = AccountManager.shared
     @Environment(\.dismiss) private var dismiss
 
     @State private var link: AccountSharing.LiveLink?
@@ -27,6 +29,8 @@ struct AccountSharingView: View {
     @State private var busy: String?
     @State private var error: String?
     @State private var showingPaywall = false
+    /// Pro on this Apple ID, but the server doesn't have it on the account.
+    @State private var offeringLink = false
     @State private var removing: TeamCoach?
     @State private var confirmingStop = false
     @State private var confirmingLeave = false
@@ -54,6 +58,12 @@ struct AccountSharingView: View {
             Button("OK") { error = nil }
         } message: {
             Text(error ?? "")
+        }
+        .alert("Link Pro to Your Account?", isPresented: $offeringLink) {
+            Button("Link Pro") { linkPro() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("You already have Pro on this Apple Account, but it isn't linked to \(account.email ?? "your account") yet. Sharing a team needs it there. If you linked it to another account before, it may move to this one.")
         }
         .fullScreenCover(isPresented: $showingPaywall) {
             ProGate(source: "shared_teams", navTitle: "Shared Teams")
@@ -232,9 +242,36 @@ struct AccountSharingView: View {
             showingPaywall = true
             return
         }
+        makeLink()
+    }
+
+    private func makeLink() {
         run("Creating link…") {
             link = try await AccountSharing.createInvite(team: teamID, role: .editor)
             Analytics.signal("sharing.account.linkCreated")
+        }
+    }
+
+    /// The server says this account isn't Pro. Someone who already pays isn't
+    /// sold it again: they're offered the link that's missing.
+    private func proRefused() async {
+        // First re-read the account, in case its Pro has simply ended.
+        await purchaseManager.refreshAccountPro(userID: account.user?.id)
+        if purchaseManager.isPro { offeringLink = true } else { showingPaywall = true }
+    }
+
+    private func linkPro() {
+        guard let userID = account.user?.id else { return }
+        busy = "Linking Pro…"
+        Task {
+            let linked = await purchaseManager.linkPurchaseToAccount(userID: userID)
+            busy = nil
+            Analytics.signal("pro.linkedToAccount", parameters: ["result": linked ? "linked" : "waiting"])
+            if linked {
+                makeLink()
+            } else {
+                error = "Pro isn't on your account yet. It can take a few minutes, so try again soon. You won't be charged again. If it still doesn't work, email support@stackthelineup.com."
+            }
         }
     }
 
@@ -247,7 +284,7 @@ struct AccountSharingView: View {
                 await store.syncAccountAndWait()
                 await loadLink()
             } catch let e as AccountSharing.Failure where e == .proRequired {
-                showingPaywall = true
+                await proRefused()
             } catch {
                 self.error = error.localizedDescription
             }

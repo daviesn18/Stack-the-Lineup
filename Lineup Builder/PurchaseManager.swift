@@ -365,6 +365,28 @@ class PurchaseManager: ObservableObject {
         isLoading = false
     }
 
+    // MARK: - Link to the account
+
+    /// This Apple ID has Pro but the signed-in account doesn't (a second
+    /// account, or the first-launch sync never got through). Sends the purchase
+    /// to RevenueCat again, then waits for the account to show it. False when
+    /// it hasn't arrived after about 20 seconds.
+    func linkPurchaseToAccount(userID: UUID) async -> Bool {
+        await RevenueCatSync.syncPurchases()
+        let id = userID.uuidString.lowercased()
+        for attempt in 0..<10 {
+            if attempt > 0 { try? await Task.sleep(for: .seconds(2)) }
+            if let fresh = await AccountPro.fetch(userID: id) {
+                AccountPro.save(fresh)
+                if fresh.grantsPro(at: .now) {
+                    await checkEntitlement()
+                    return true
+                }
+            }
+        }
+        return false
+    }
+
     // MARK: - Restore
 
     func restore() async {

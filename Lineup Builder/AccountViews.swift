@@ -364,8 +364,8 @@ struct SignInView: View {
             run {
                 if try await !account.signUp(email: email, password: password, invite: invite, botCheck: botCheck.token()) {
                     notice = invite == nil
-                        ? "Check your email to confirm your account, then sign in here."
-                        : "Check your email to confirm your account, then sign in here. You'll join the team as soon as you do."
+                        ? "Open the link in the email we just sent to confirm your account. If you aren't signed in here after that, sign in below."
+                        : "Open the link in the email we just sent to confirm your account. If you aren't signed in here after that, sign in below. You'll join the team as soon as you're in."
                     mode = .signIn
                 }
             }

@@ -30,6 +30,8 @@ final class AccountManager: ObservableObject {
     @Published private(set) var isLoaded = false
 
     private var listener: Task<Void, Never>?
+    /// The confirmation link being finished right now (openConfirmLink).
+    var confirmingToken: String?
 
     /// Nonisolated to avoid the iOS 26.0-26.3 isolated-deinit crash; see
     /// AutoFillNLConstraintService's deinit.
@@ -118,7 +120,8 @@ final class AccountManager: ObservableObject {
     }
 
     /// Returns true when the account is ready now, false when the coach must
-    /// confirm their email first (the link opens the web app; then they sign in here).
+    /// confirm their email first (the link signs them in: here when it opens the
+    /// app, see ConfirmLink; otherwise on the web, and they sign in here).
     /// `invite`: a team invite the coach opened before making the account. It's
     /// kept on the account so they join wherever they confirm and sign in.
     func signUp(email: String, password: String, invite: String? = nil, botCheck: String?) async throws -> Bool {
@@ -176,7 +179,7 @@ final class AccountManager: ObservableObject {
         GIDSignIn.sharedInstance.handle(url)
     }
 
-    private static func topViewController() -> UIViewController? {
+    static func topViewController() -> UIViewController? {
         let scene = UIApplication.shared.connectedScenes
             .compactMap { $0 as? UIWindowScene }
             .first { $0.activationState == .foregroundActive } ?? UIApplication.shared.connectedScenes.first as? UIWindowScene
