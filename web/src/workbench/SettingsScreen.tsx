@@ -37,7 +37,8 @@ export function SettingsScreen() {
   const { updateTeam } = useTeam();
   const saved = useMemo(() => draftFromTeam(w.team), [w.team]);
   const [draft, setDraft] = useState<SettingsDraft>(saved);
-  const [section, setSection] = useState<Section>(w.settingsSection);
+  // In the workbench, not here: the side menu's Fair play opens a section too.
+  const { settingsSection: section, openSettings: setSection } = w;
   const [confirmShorten, setConfirmShorten] = useState(false);
 
   // Merge 4: settings are the head coach's. Others see them, can't change them.

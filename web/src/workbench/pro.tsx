@@ -10,7 +10,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 
 import { useAuth } from '@/data/auth';
 import { setAnalyticsTier, signal } from '@/data/analytics';
-import { checkout, checkoutAvailable, loadOffer, readAccountPro, waitForPro, type Offer } from '@/data/billing';
+import { checkout, checkoutAvailable, loadOffer, offerWords, readAccountPro, waitForPro, type Offer } from '@/data/billing';
 
 import { Dialog, HeaderButton } from './controls';
 import { Icon } from './Icon';
@@ -187,12 +187,13 @@ function Paywall({ lead, userId, email, checking, onCheck, onPurchased, onClose 
   };
 
   const offer = sale.step === 'ready' || sale.step === 'buying' ? sale.offer : sale.step === 'failed' ? sale.offer : null;
+  const words = offer && offerWords(offer);
   const busy = sale.step === 'buying' || sale.step === 'finishing';
   const primary = sale.step === 'unavailable'
     ? <HeaderButton kind="primary" onClick={onCheck} disabled={checking}>{checking ? 'Checking…' : 'Check again'}</HeaderButton>
     : <HeaderButton kind="primary" onClick={() => { if (offer) void buy(offer); }} disabled={!offer || busy}>
         {sale.step === 'loading' ? 'Loading…' : sale.step === 'buying' ? 'Opening checkout…' : sale.step === 'finishing' ? 'Unlocking Pro…'
-          : offer ? `Subscribe · ${offer.price}${offer.per ? ` a ${offer.per}` : ''}` : 'Subscribe'}
+          : words?.button ?? 'Subscribe'}
       </HeaderButton>;
 
   return (
@@ -209,11 +210,7 @@ function Paywall({ lead, userId, email, checking, onCheck, onPurchased, onClose 
         </p>
       ) : (
         <>
-          {offer?.trialDays && (
-            <p style={{ margin: '0 4px', fontSize: 14, lineHeight: 1.5 }}>
-              New subscribers get the first {offer.trialDays} days free. Cancel any time from Account.
-            </p>
-          )}
+          {words?.line && <p style={{ margin: '0 4px', fontSize: 14, lineHeight: 1.5 }}>{words.line}</p>}
           {sale.step === 'finishing' && (
             <p role="status" style={{ margin: '0 4px', fontSize: 14, lineHeight: 1.5 }}>Thanks for subscribing. Unlocking Pro on your account…</p>
           )}

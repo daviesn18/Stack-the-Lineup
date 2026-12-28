@@ -127,8 +127,18 @@ export interface Offer {
   price: string;
   /** "year", "month", … */
   per: string | null;
-  /** Days of free trial the product has. Whether this coach gets it is checked at checkout (never subscribed before). */
+  /** Days of free trial this coach gets. RevenueCat leaves it out for one who has bought before. */
   trialDays: number | null;
+}
+
+/** Pure: the paywall's button, and the line above it. Leads with the free trial when this coach gets one, as on iPhone. */
+export function offerWords(o: Pick<Offer, 'price' | 'per' | 'trialDays'>): { button: string; line: string | null } {
+  const price = `${o.price}${o.per ? ` a ${o.per}` : ''}`;
+  if (!o.trialDays) return { button: `Subscribe · ${price}`, line: null };
+  return {
+    button: `Start ${o.trialDays}-day free trial`,
+    line: `${o.trialDays} days free, then ${price}. Renews automatically. Cancel any time from Account.`,
+  };
 }
 
 let instance: { userId: string; purchases: Purchases } | null = null;

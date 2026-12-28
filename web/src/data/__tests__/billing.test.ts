@@ -1,4 +1,4 @@
-import { billingFor, keepsCharging, periodWords, proFromRow, readAccountPro, subscriptionWords } from '../billing';
+import { billingFor, keepsCharging, offerWords, periodWords, proFromRow, readAccountPro, subscriptionWords } from '../billing';
 
 jest.mock('../supabase', () => ({ supabase: {} }));
 
@@ -97,4 +97,12 @@ test('which subscriptions go on charging after the account is deleted', () => {
   expect(keepsCharging({ kind: 'app_store', lifetime: true, manageUrl: null })).toBe(false);
   expect(keepsCharging({ kind: 'granted' })).toBe(false);
   expect(keepsCharging({ kind: 'free' })).toBe(false);
+});
+
+test('the paywall leads with the free trial, only for a coach who gets one', () => {
+  expect(offerWords({ price: '$9.99', per: 'year', trialDays: 7 })).toEqual({
+    button: 'Start 7-day free trial',
+    line: '7 days free, then $9.99 a year. Renews automatically. Cancel any time from Account.',
+  });
+  expect(offerWords({ price: '$9.99', per: 'year', trialDays: null })).toEqual({ button: 'Subscribe · $9.99 a year', line: null });
 });
