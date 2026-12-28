@@ -565,13 +565,23 @@ actor SupabaseTeamSync {
     func verify(_ team: Team) async -> TeamMove.Verify {
         do {
             guard let rows = try await fetchTeams(id: team.id)[team.id] else { return .missing }
-            var slots = file.teams[team.id]?.slots ?? LineupSlots()
-            let device = TeamRowMapper.rows(from: team, slots: &slots, base: rows).rows
-            return device == rows ? .match : .mismatch
+            return Self.readBack(of: team, slots: file.teams[team.id]?.slots ?? LineupSlots(), server: rows)
         } catch {
             Log.sync.error("Move read-back of team \(team.id, privacy: .public) failed: \(String(describing: error), privacy: .public)")
             return Self.isOffline(error) ? .offline : .failed(Self.friendly(error))
         }
+    }
+
+    /// The comparison itself. Which lineup is open is left out: it's each
+    /// device's own choice (Merge 3) and never sent, so the server's is empty
+    /// for a team that has only been on a device. Comparing it made every such
+    /// move look unconfirmed and roll back (found 2026-12-28).
+    static func readBack(of team: Team, slots: LineupSlots, server: TeamRows) -> TeamMove.Verify {
+        var slots = slots
+        var server = server
+        let device = TeamRowMapper.rows(from: team, slots: &slots, base: server).rows
+        server.team.currentLineupID = device.team.currentLineupID
+        return device == server ? .match : .mismatch
     }
 
     // MARK: - Errors
