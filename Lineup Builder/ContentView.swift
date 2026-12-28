@@ -279,6 +279,11 @@ struct ContentView: View {
                 store.pendingInviteToken = token
                 return
             }
+            // The link in the "Confirm your email" message.
+            if let tokenHash = ConfirmLink.tokenHash(from: url) {
+                openConfirmLink(tokenHash)
+                return
+            }
             // App/widget/Spotlight/Siri deep links route; everything else is a
             // shared file that still goes down the import paths.
             if router.handle(url) {
@@ -294,11 +299,14 @@ struct ContentView: View {
         .onContinueUserActivity(CSSearchableItemActionType) { activity in
             handleSpotlightSelection(activity)
         }
-        // A universal link (app.stackthelineup.com/join/<token>) delivered as a
-        // browsing activity rather than a URL.
+        // A universal link (app.stackthelineup.com/join/<token>, or a sign-up
+        // confirmation) delivered as a browsing activity rather than a URL.
         .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { activity in
-            if let url = activity.webpageURL, let token = InviteLink.token(from: url) {
+            guard let url = activity.webpageURL else { return }
+            if let token = InviteLink.token(from: url) {
                 store.pendingInviteToken = token
+            } else if let tokenHash = ConfirmLink.tokenHash(from: url) {
+                openConfirmLink(tokenHash)
             }
         }
         // An invite opened before the coach had an account (Merge 4): once
@@ -652,6 +660,10 @@ struct ContentView: View {
     }
 
     // MARK: - Deep Link / Intent Routing
+
+    private func openConfirmLink(_ tokenHash: String) {
+        Task { await AccountManager.shared.openConfirmLink(tokenHash: tokenHash, store: store) }
+    }
 
     /// Applies any pending route exactly once. The nonce guard stops a
     /// re-appearance from re-applying the last route.
