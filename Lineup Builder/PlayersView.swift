@@ -313,6 +313,7 @@ struct PlayersView: View {
             Label("Add Your Players", systemImage: "person.badge.plus")
         } description: {
             Text("Add manually or import from GameChanger")
+                .fixedSize(horizontal: false, vertical: true)   // narrow iPad column
         } actions: {
             VStack(spacing: 8) {
                 Menu {

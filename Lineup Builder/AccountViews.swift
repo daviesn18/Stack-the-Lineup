@@ -415,12 +415,17 @@ struct SignInView: View {
             run { try await account.signIn(email: email, password: password, botCheck: botCheck.token()) }
         case .create:
             run {
-                if try await !account.signUp(email: email, password: password, invite: invite, botCheck: botCheck.token()) {
-                    notice = invite == nil
-                        ? "Open the link in the email we just sent to confirm your account. If you aren't signed in here after that, sign in below."
-                        : "Open the link in the email we just sent to confirm your account. If you aren't signed in here after that, sign in below. You'll join the team as soon as you're in."
-                    mode = .signIn
+                let outcome = try await account.signUp(email: email, password: password, invite: invite, botCheck: botCheck.token())
+                if outcome == .signedIn { return }
+                if outcome == .alreadyRegistered {
+                    // They typed the account's password: just sign them in.
+                    do {
+                        try await signInAfterSignUp(email: email, password: password)
+                        return
+                    } catch let error where error.localizedDescription.lowercased().contains("invalid login credentials") {}
                 }
+                notice = SignUpOutcome.checkEmailNotice(joiningTeam: invite != nil)
+                mode = .signIn
             }
         case .reset:
             run {
@@ -428,6 +433,16 @@ struct SignInView: View {
                 notice = "If \(email) has an account, a reset link is on its way. It opens in your browser."
                 mode = .signIn
             }
+        }
+    }
+
+    /// The sign-up just used up a bot check, and each one may show a box to
+    /// tick. So try without, and run a second only if the server asks for it.
+    private func signInAfterSignUp(email: String, password: String) async throws {
+        do {
+            try await account.signIn(email: email, password: password, botCheck: nil)
+        } catch let error where AuthErrorWording.needsBotCheck(error.localizedDescription) {
+            try await account.signIn(email: email, password: password, botCheck: botCheck.token())
         }
     }
 

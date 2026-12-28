@@ -275,8 +275,12 @@ struct SetupTeamStep: View {
 // MARK: - The first team
 
 extension LineupStore {
-    /// A team with something in it, wherever it's saved.
-    var hasTeamOfTheirOwn: Bool { teams.contains { !$0.isUntouchedDefault } }
+    /// A team with something in it, wherever it's saved. Not the read-only
+    /// iCloud copy of a team that moved to an account: signed in to a different
+    /// account, that would leave the coach with nothing they can edit.
+    var hasTeamOfTheirOwn: Bool {
+        teams.contains { !$0.isUntouchedDefault && !isMovedElsewhere($0.id) }
+    }
 
     /// The empty team every install starts with, when it's the one open.
     /// Never an account team: those were made on purpose.

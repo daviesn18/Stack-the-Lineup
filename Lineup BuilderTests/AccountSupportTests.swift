@@ -69,6 +69,27 @@ final class AccountSupportTests: XCTestCase {
         XCTAssertEqual(AuthErrorWording.message(for: "Something odd"), "Something went wrong: Something odd")
     }
 
+    /// Supabase answers a sign-up for a confirmed account's email like a new
+    /// one, but with no identities, and sends no email (staging, 2026-12-28).
+    func testSignUpWithAnEmailThatHasAnAccount() {
+        XCTAssertEqual(SignUpOutcome(hasSession: false, identityCount: 0), .alreadyRegistered)
+        XCTAssertEqual(SignUpOutcome(hasSession: false, identityCount: 1), .needsConfirmation)
+        XCTAssertEqual(SignUpOutcome(hasSession: false, identityCount: nil), .needsConfirmation)
+        XCTAssertEqual(SignUpOutcome(hasSession: true, identityCount: 1), .signedIn)
+    }
+
+    func testOnlyAMissingBotCheckRunsAnother() {
+        XCTAssertTrue(AuthErrorWording.needsBotCheck("captcha protection: request disallowed (no captcha_token found)"))
+        XCTAssertFalse(AuthErrorWording.needsBotCheck("Invalid login credentials"))
+    }
+
+    func testCheckEmailNoticeCoversBothCases() {
+        let notice = SignUpOutcome.checkEmailNotice(joiningTeam: false)
+        XCTAssertTrue(notice.contains("New here?") && notice.contains("Already have an account?"))
+        XCTAssertFalse(notice.contains("join the team"))
+        XCTAssertTrue(SignUpOutcome.checkEmailNotice(joiningTeam: true).contains("join the team"))
+    }
+
     func testReadsWhatTheBotCheckPageSays() {
         XCTAssertEqual(BotCheckMessage(#"{"type":"interactive"}"#), .interactive)
         XCTAssertEqual(BotCheckMessage(#"{"type":"done","token":"tok"}"#), .done(token: "tok"))

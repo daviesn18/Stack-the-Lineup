@@ -113,6 +113,18 @@ final class FirstTeamTests: XCTestCase {
         XCTAssertEqual(store.activeTeam.name, "Reds")
     }
 
+    /// Seen on the iPad 2026-12-28: a leftover copy of a team moved to another
+    /// account came back from iCloud, and setup never asked for a team name.
+    func testALeftoverCopyOfAMovedTeamIsNotATeamOfTheirOwn() {
+        var moved = Team()
+        moved.name = "Team Sync"
+        store.teams.append(moved)
+        XCTAssertTrue(store.hasTeamOfTheirOwn)
+        store.movedAwayTeamIDs.insert(moved.id)
+        XCTAssertFalse(store.hasTeamOfTheirOwn)
+        store.movedAwayTeamIDs.remove(moved.id)
+    }
+
     func testTheEmptyTeamStaysWhenThereIsNothingElse() {
         store.leaveBlankTeam()
         XCTAssertEqual(store.teams.map(\.id), [blankID])
