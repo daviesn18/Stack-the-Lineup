@@ -3,8 +3,9 @@
 // control on the right), the switch, stepper, segmented control, text and
 // number inputs, the header buttons, and a centered dialog.
 
-import { useEffect, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
 
+import { minuteOptions, timeParts, withTimeParts } from './gameTime';
 import { Icon } from './Icon';
 import { BORDER, BORDER2, Kbd, SUB } from './Shell';
 import { TEAM_COLORS } from './teamSettings';
@@ -167,12 +168,34 @@ export function fromInputs(date: string, time: string): Date | null {
   return new Date(y, m - 1, d, hh, mm);
 }
 
+/** Hour, minute (quarter hours only) and AM/PM. */
+function TimeSelects({ time, onTime, style }: { time: string; onTime(v: string): void; style: CSSProperties }) {
+  const { hour, minute, pm } = timeParts(time);
+  // The minute set when this opened stays on offer after another is picked.
+  const [minutes] = useState(() => minuteOptions(minute));
+  const look = { ...style, padding: '0 6px' };
+  return (
+    <span role="group" aria-label="Time" style={{ display: 'flex', gap: 4 }}>
+      <select className="field num" aria-label="Hour" value={hour} onChange={(e) => onTime(withTimeParts(time, { hour: Number(e.target.value) }))} style={look}>
+        {[12, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map((h) => <option key={h} value={h}>{h}</option>)}
+      </select>
+      <select className="field num" aria-label="Minutes" value={minute} onChange={(e) => onTime(withTimeParts(time, { minute: Number(e.target.value) }))} style={look}>
+        {minutes.map((m) => <option key={m} value={m}>{pad(m)}</option>)}
+      </select>
+      <select className="field" aria-label="AM or PM" value={pm ? 'PM' : 'AM'} onChange={(e) => onTime(withTimeParts(time, { pm: e.target.value === 'PM' }))} style={look}>
+        <option>AM</option>
+        <option>PM</option>
+      </select>
+    </span>
+  );
+}
+
 export function DateTimeInputs({ date, time, onDate, onTime }: { date: string; time: string; onDate(v: string): void; onTime(v: string): void }) {
   const style: CSSProperties = { height: 34, borderRadius: 8, border: '1px solid rgba(60,60,67,0.14)', padding: '0 10px', fontSize: 14, outline: 'none', background: '#fff' };
   return (
     <span style={{ display: 'flex', gap: 8 }}>
       <input className="field" type="date" aria-label="Date" value={date} onChange={(e) => onDate(e.target.value)} style={{ ...style, width: 160 }} />
-      <input className="field" type="time" aria-label="Time" value={time} onChange={(e) => onTime(e.target.value)} style={{ ...style, width: 112 }} />
+      <TimeSelects time={time} onTime={onTime} style={style} />
     </span>
   );
 }

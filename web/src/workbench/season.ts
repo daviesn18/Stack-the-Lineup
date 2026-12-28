@@ -101,11 +101,13 @@ export function archiveMessage(l: Lineup): string {
 
 const WEEK = 7 * 86_400_000;
 
-/** The next game's likely date: a week after this one (or after today, if it's past), at the same time of day. */
+/** The next game's likely date: a week after this one (or after today, if it's past), at the same time of day, to the nearest quarter hour. */
 export function defaultNextDate(current: Date): Date {
   const base = current.getTime() > Date.now() ? new Date(current) : new Date();
   const d = new Date(base.getTime() + WEEK);
-  d.setHours(current.getHours(), current.getMinutes(), 0, 0);
+  // A new team's first game is stamped with the moment it was made, like 1:36.
+  const minutes = Math.min(Math.round((current.getHours() * 60 + current.getMinutes()) / 15) * 15, 23 * 60 + 45);
+  d.setHours(0, minutes, 0, 0);
   return d;
 }
 
