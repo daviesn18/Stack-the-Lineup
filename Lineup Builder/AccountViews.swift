@@ -119,7 +119,9 @@ struct AccountSection: View {
             Text("Account")
         } footer: {
             if !account.isSignedIn && account.isLoaded {
-                Text("Your teams stay on this device whether or not you sign in.")
+                Text(store.accountTeamIDs.isEmpty
+                     ? "Your teams stay on this device whether or not you sign in."
+                     : "You've been signed out. Sign back in to sync your account's teams.")
             }
         }
     }
@@ -158,6 +160,19 @@ nonisolated enum DeleteAccountText {
         let text = parts.joined(separator: " ")
         guard hasSubscription else { return text }
         return text + "\n\nIt doesn't cancel your Pro subscription. Cancel it first, where you subscribed, or you'll keep being charged."
+    }
+}
+
+// MARK: - Teams from the last account
+
+/// Shown while signing in, when a lapsed session left an account's teams on
+/// this device: a different account doesn't take them over.
+nonisolated enum LeftoverTeamsText {
+    static func message(teamNames: [String]) -> String? {
+        guard let first = teamNames.first else { return nil }
+        return teamNames.count == 1
+            ? "\(first) is in the account you used here before. Sign in to that account to keep using it. If you use a different one, \(first) leaves this device."
+            : "\(teamNames.count) teams are in the account you used here before. Sign in to that account to keep using them. If you use a different one, they leave this device."
     }
 }
 
@@ -254,6 +269,7 @@ struct SignInView: View {
     @State private var busy = false
     @State private var error: String?
     @State private var notice: String?
+    @State private var leftoverTeams: String?
     @StateObject private var botCheck = BotCheck()
     @FocusState private var focused: Field?
     private enum Field { case email, password }
@@ -270,6 +286,14 @@ struct SignInView: View {
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
                         .fixedSize(horizontal: false, vertical: true)
+
+                    if mode != .reset, let leftoverTeams {
+                        Label(leftoverTeams, systemImage: "info.circle")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
 
                     if mode != .reset && !emailOnly {
                         SignInProviderButtons(busy: $busy, error: $error, onStart: { notice = nil })
@@ -298,6 +322,10 @@ struct SignInView: View {
             }
         .navigationTitle(mode == .create ? "Create Account" : mode == .reset ? "Reset Password" : "Sign In")
         .navigationBarTitleDisplayMode(.inline)
+        .onAppear {
+            guard !account.isSignedIn, case .loaded(let teams)? = AccountTeamStore.current()?.loadTeams() else { return }
+            leftoverTeams = LeftoverTeamsText.message(teamNames: teams.map(\.name))
+        }
         // Signed in: back to Settings, which now shows the account.
         .onChange(of: account.isSignedIn) { _, signedIn in
             if signedIn { dismiss() }

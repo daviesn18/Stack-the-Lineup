@@ -19,9 +19,10 @@
 //
 //  Which account is signed in is a UserDefaults key, not the Supabase session,
 //  so App Intents and TeamStorage can read it without the token. It is set on
-//  sign-in and cleared only by an explicit sign-out or account deletion, which
-//  also delete the folder: a session that merely lapses keeps the teams on
-//  screen, waiting to sync.
+//  sign-in and cleared only by an explicit sign-out or account deletion (here,
+//  or elsewhere once the server confirms it), which also delete the folder: a
+//  session that merely lapses keeps the teams on screen, waiting to sync. If
+//  another account signs in instead, the folder waits, off screen, for its own.
 //
 //  Each file has one writer: teams.json is written only by LineupStore (through
 //  `AccountTeamWriter`, which keeps saves in order), sync.json only by the sync
@@ -80,6 +81,19 @@ nonisolated struct AccountTeamStore: Sendable {
     static func setSignedInAccount(_ userID: String?, defaults: UserDefaults = .standard) {
         if let userID { defaults.set(userID.lowercased(), forKey: accountKey) }
         else { defaults.removeObject(forKey: accountKey) }
+    }
+
+    /// Which server that account is on ("staging" or "production"). Debug and
+    /// Release builds share this storage but not the accounts, so an account id
+    /// means nothing to the other server. Nil: signed in before 4.0 (51).
+    static let serverKey = "stl_account_server"
+
+    static func accountServer(defaults: UserDefaults = .standard) -> String? {
+        defaults.string(forKey: serverKey)
+    }
+
+    static func setAccountServer(_ server: String?, defaults: UserDefaults = .standard) {
+        defaults.set(server, forKey: serverKey)
     }
 
     // MARK: - Location
@@ -150,7 +164,7 @@ nonisolated struct AccountTeamStore: Sendable {
     // MARK: - Wipe
 
     /// Deletes everything this account keeps on the device. Sign-out and
-    /// account deletion only.
+    /// account deletion (on any device) only.
     func wipe() throws {
         guard FileManager.default.fileExists(atPath: directory.path) else { return }
         try FileManager.default.removeItem(at: directory)
