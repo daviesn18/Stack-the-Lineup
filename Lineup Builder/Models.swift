@@ -1686,6 +1686,11 @@ class LineupStore: ObservableObject {
         self?.syncAccount()
     }
     var accountObserver: AnyCancellable?
+    var accountEndObserver: AnyCancellable?
+    /// Asks the server whether an account was deleted. Injectable for tests.
+    var accountWasDeleted: (String) async -> Bool = LineupStore.askServerIfDeleted
+    /// Injectable so tests never sync with a session the simulator kept.
+    var makeAccountSync: (AccountTeamStore) -> SupabaseTeamSync = { SupabaseTeamSync(store: $0) }
 
     init() {
         load()

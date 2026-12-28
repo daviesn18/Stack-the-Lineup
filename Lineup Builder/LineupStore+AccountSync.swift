@@ -35,7 +35,9 @@ extension LineupStore {
         // passes against it. Tests sign in explicitly instead.
         guard !Self.isRunningUnitTests else { return }
         AccountNetworkWatcher.shared.onReconnect = { [weak self] in
-            guard let self, self.accountSync != nil else { return }
+            guard let self else { return }
+            Task { await self.removeAccountIfDeleted() }
+            guard self.accountSync != nil else { return }
             Log.sync.notice("Back online; syncing account teams")
             self.syncAccount()
         }
@@ -46,27 +48,101 @@ extension LineupStore {
                 guard let userID else { return }
                 self?.accountDidSignIn(userID)
             }
+        // The session ended, or was already gone at launch.
+        accountEndObserver = AccountManager.shared.$user
+            .combineLatest(AccountManager.shared.$isLoaded)
+            .map { user, isLoaded in isLoaded && user == nil }
+            .removeDuplicates()
+            .sink { [weak self] ended in
+                guard ended else { return }
+                Task { await self?.removeAccountIfDeleted() }
+            }
     }
 
     nonisolated static let isRunningUnitTests =
         ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
 
     /// A coach is signed in (at launch, or just now). Signing out is not
-    /// handled here: only an explicit sign-out may remove account teams from
-    /// the device (`AccountManager.signOut`), never a session that lapses.
+    /// handled here: only an explicit sign-out, or an account that was deleted
+    /// (`removeAccountIfDeleted`), may remove account teams from the device,
+    /// never a session that lapses.
     func accountDidSignIn(_ userID: String) {
         if AccountTeamStore.signedInAccount() != userID {
+            if let previous = AccountTeamStore.current() { putAway(previous) }
             AccountTeamStore.setSignedInAccount(userID)
             // Show this account's teams (an empty folder on a first sign-in;
             // the sync pass below brings the account's teams down).
             load()
         }
+        // Every time, so devices that signed in before 4.0 (51) get it too.
+        AccountTeamStore.setAccountServer(SupabaseConfig.environment)
         if accountSync == nil, let store = AccountTeamStore.current() {
-            accountSync = SupabaseTeamSync(store: store)
+            accountSync = makeAccountSync(store)
         }
         syncAccount()
         // A move cut short (the app was killed mid-move) resumes or rolls back.
         Task { await resumeTeamMoves() }
+    }
+
+    /// A different account signed in while `previous`'s teams were still here,
+    /// because its session lapsed. They leave the screen, and must not be saved
+    /// or synced into the new account. Its folder stays, with any edits that
+    /// never synced, for when that coach signs back in, unless the account was
+    /// deleted.
+    private func putAway(_ previous: AccountTeamStore) {
+        let server = AccountTeamStore.accountServer()
+        if let old = accountSync { Task { await old.close() } }
+        forgetAccountTeams()
+        Log.sync.notice("Another account signed in; put the last one's teams away")
+        Task {
+            guard server == SupabaseConfig.environment, await accountWasDeleted(previous.userID) else { return }
+            // Signed back in to it meanwhile: not ours to delete.
+            guard AccountTeamStore.signedInAccount() != previous.userID else { return }
+            try? previous.wipe()
+        }
+    }
+
+    /// Drops the account's teams and sync state from memory.
+    private func forgetAccountTeams() {
+        accountSync = nil
+        accountSyncStatus = nil
+        accountSyncDebouncer.flush()   // nothing to send any more; clears the timer
+        let ids = accountTeamIDs
+        accountTeamIDs = []
+        accountEditCounts = [:]
+        setTeamAccess([:])
+        teams.removeAll { ids.contains($0.id) }
+        if let id = activeTeamID, ids.contains(id) { activeTeamID = teams.first?.id }
+    }
+
+    /// The session ended without a sign-out here. Usually it lapsed, and the
+    /// teams stay. But the account may have been deleted on the web or another
+    /// device, which promises to erase it "on every device": then they go.
+    ///
+    /// Only a clear "no such account" from the server that account is on counts.
+    /// Offline, an error, or a build that talks to the other server (staging and
+    /// production share this device's storage) all leave the teams alone.
+    func removeAccountIfDeleted(isSignedIn: @MainActor () -> Bool = { AccountManager.shared.isSignedIn }) async {
+        guard let userID = AccountTeamStore.signedInAccount(), !isSignedIn(),
+              AccountTeamStore.accountServer() == SupabaseConfig.environment,
+              await accountWasDeleted(userID),
+              // Signed in, or signed out properly, while the server answered.
+              AccountTeamStore.signedInAccount() == userID, !isSignedIn() else { return }
+        let hadTeams = !accountTeamIDs.isEmpty
+        Log.sync.notice("The account was deleted elsewhere; removing it from this device")
+        await removeAccountFromDevice()
+        if hadTeams { showSyncNote("Your account was deleted, so its teams were removed from this device.") }
+    }
+
+    /// True only when the server says the account doesn't exist.
+    nonisolated static func askServerIfDeleted(_ userID: String) async -> Bool {
+        do {
+            let exists: Bool = try await supabase.rpc("account_exists", params: ["p_user": userID]).execute().value
+            return !exists
+        } catch {
+            Log.sync.notice("Couldn't check whether the account still exists; keeping its teams")
+            return false
+        }
     }
 
     /// After an explicit sign-out or account deletion: the account's teams
@@ -75,21 +151,14 @@ extension LineupStore {
     func removeAccountFromDevice() async {
         let store = AccountTeamStore.current()
         await accountSync?.close()
-        accountSync = nil
-        accountSyncStatus = nil
-        accountSyncDebouncer.flush()   // nothing to send any more; clears the timer
         AccountTeamStore.setSignedInAccount(nil)
 
-        let ids = accountTeamIDs
-        accountTeamIDs = []
-        accountEditCounts = [:]
-        setTeamAccess([:])
-        teams.removeAll { ids.contains($0.id) }
-        if let id = activeTeamID, ids.contains(id) { activeTeamID = teams.first?.id }
+        let removed = accountTeamIDs.count
+        forgetAccountTeams()
         do { try store?.wipe() } catch {
             Log.storage.error("Couldn't delete the account folder: \(error.localizedDescription, privacy: .public)")
         }
-        Log.sync.notice("Removed \(ids.count, privacy: .public) account team(s) from this device")
+        Log.sync.notice("Removed \(removed, privacy: .public) account team(s) from this device")
 
         if teams.isEmpty {
             // Every team was in the account. Start fresh, as on a first launch.
@@ -162,7 +231,9 @@ extension LineupStore {
         let counts = accountEditCounts
 
         let outcome = await sync.sync(teams: accountTeams, excluding: others)
-        applySyncOutcome(outcome, editCountsAtStart: counts)
+        // Signed out, or in to another account, while the pass ran: its teams
+        // don't belong here any more.
+        if accountSync === sync { applySyncOutcome(outcome, editCountsAtStart: counts) }
         accountSyncRunning = false
         if accountSyncAgain {
             accountSyncAgain = false

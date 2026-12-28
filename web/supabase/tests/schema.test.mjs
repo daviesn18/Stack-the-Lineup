@@ -573,4 +573,17 @@ describe('deleting a team or an account', () => {
       await rejects(d.query(`select public.delete_account()`), { code: '42501' });
     });
   });
+
+  test('account_exists tells a signed-out device whether its account was deleted', async () => {
+    const a = await createUser(db);
+    const b = await createUser(db);
+    const exists = (id) => asAnon(db, async (d) => (await d.query(`select public.account_exists($1) as e`, [id])).rows[0].e);
+    assert.equal(await exists(a), true);
+
+    await asUser(db, a, (d) => d.query(`select public.delete_account()`));
+    assert.equal(await exists(a), false);
+    assert.equal(await exists(b), true);
+    // Not false: the app would take that as deleted.
+    assert.equal(await exists(null), null);
+  });
 });
