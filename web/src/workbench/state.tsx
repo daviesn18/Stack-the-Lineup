@@ -230,7 +230,12 @@ export function WorkbenchProvider({ children }: { children: ReactNode }) {
     posOf: (pid, i) => lineup.innings[i]?.assignments[pid],
 
     screen, go: (s) => leave(() => { closeOverlays(); setGameLogId(null); setSettingsSection('team'); setScreen(s); }),
-    settingsSection, openSettings: (s) => leave(() => { closeOverlays(); setSettingsSection(s); setScreen('settings'); }),
+    settingsSection,
+    openSettings: (s) => {
+      const open = () => { closeOverlays(); setGameLogId(null); setSettingsSection(s); setScreen('settings'); };
+      // Between sections the draft stays, so there's nothing to save or discard first.
+      if (screen === 'settings') open(); else leave(open);
+    },
     step, goStep: (n) => leave(() => { closeOverlays(); setScreen('game'); setStep(n); }),
     defView, setDefView: (v) => { closeOverlays(); setDefView(v); },
     histView, setHistView, gameLogId, openGameLog: setGameLogId, inning, setInning,

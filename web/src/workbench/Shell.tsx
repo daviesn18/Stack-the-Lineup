@@ -40,6 +40,8 @@ export function Sidebar({ demo, onAccount }: { demo?: boolean; onAccount(): void
   const [jump, setJump] = useState(false);
   const [account, setAccount] = useState(false);
   const st = gameStatus(w);
+  const onFairPlay = w.screen === 'settings' && w.settingsSection === 'fair';
+  const onSettings = w.screen === 'settings' && !onFairPlay;
   const meta = (s: Screen) => (s === 'game' ? String(1 + w.gameLogs.length) : s === 'roster' ? String(w.players.length) : '');
   // A coach who joined goes by the name they joined with, not the head coach's (Merge 4).
   const myName = (w.access.role === 'owner' ? w.team.coachName : w.access.myName) || 'Coach';
@@ -80,14 +82,17 @@ export function Sidebar({ demo, onAccount }: { demo?: boolean; onAccount(): void
       {jump && <JumpPalette onClose={() => setJump(false)} />}
 
       <nav aria-label="Sections" style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-        {NAV.map(([id, label, icon]) => {
-          const on = w.screen === id;
+        {[
+          ...NAV.map(([id, label, icon]) => ({ id: id as string, label, icon, on: w.screen === id, meta: meta(id), open: () => w.go(id) })),
+          // A section of Team settings, but coaches look for their rules here.
+          { id: 'fair', label: 'Fair play', icon: 'checkmark.shield.fill', on: onFairPlay, meta: '', open: () => w.openSettings('fair') },
+        ].map(({ id, label, icon, on, meta: count, open }) => {
           return (
-            <button key={id} onClick={() => w.go(id)} className={on ? '' : 'h-side'} aria-current={on ? 'page' : undefined}
+            <button key={id} onClick={open} className={on ? '' : 'h-side'} aria-current={on ? 'page' : undefined}
               style={{ height: 32, padding: '0 10px', borderRadius: 7, display: 'flex', alignItems: 'center', gap: 10, background: on ? 'rgba(60,60,67,0.10)' : 'transparent', width: '100%' }}>
               <Icon name={icon} size={16} color={on ? C.blue : SUB} />
               <span style={{ fontSize: 14, fontWeight: 500 }}>{label}</span>
-              <span className="num" style={{ marginLeft: 'auto', fontSize: 12, color: SUB }}>{meta(id)}</span>
+              <span className="num" style={{ marginLeft: 'auto', fontSize: 12, color: SUB }}>{count}</span>
             </button>
           );
         })}
@@ -112,10 +117,10 @@ export function Sidebar({ demo, onAccount }: { demo?: boolean; onAccount(): void
           <span className="ellipsis" style={{ flex: 1, fontSize: 13, fontWeight: 500, textAlign: 'left' }}>{myName}</span>
           <Icon name="chevron.up" size={12} color={SUB} />
         </button>
-        <button className={w.screen === 'settings' ? '' : 'h-side'} title="Team settings" aria-label="Team settings"
-          aria-current={w.screen === 'settings' ? 'page' : undefined} onClick={() => w.go('settings')}
-          style={{ width: 28, height: 28, borderRadius: 7, display: 'grid', placeItems: 'center', background: w.screen === 'settings' ? 'rgba(60,60,67,0.10)' : 'transparent' }}>
-          <Icon name="gearshape.fill" size={16} color={w.screen === 'settings' ? C.blue : SUB} />
+        <button className={onSettings ? '' : 'h-side'} title="Team settings" aria-label="Team settings"
+          aria-current={onSettings ? 'page' : undefined} onClick={() => w.go('settings')}
+          style={{ width: 28, height: 28, borderRadius: 7, display: 'grid', placeItems: 'center', background: onSettings ? 'rgba(60,60,67,0.10)' : 'transparent' }}>
+          <Icon name="gearshape.fill" size={16} color={onSettings ? C.blue : SUB} />
         </button>
       </div>
       {account && <AccountMenu demo={demo} onClose={() => setAccount(false)} onAccount={onAccount} />}
@@ -217,6 +222,7 @@ function JumpPalette({ onClose }: { onClose(): void }) {
       { key: 'home', label: 'Home', meta: 'Page', run: () => w.go('home') },
       { key: 'roster', label: 'Roster', meta: 'Page', run: () => w.go('roster') },
       { key: 'stats', label: 'Season stats', meta: 'Page', run: () => w.go('stats') },
+      { key: 'fair', label: 'Fair play', meta: 'Page', run: () => w.openSettings('fair') },
       { key: 'settings', label: 'Team settings', meta: 'Page', run: () => w.go('settings') },
       { key: 'whats-new', label: "What's new", meta: 'Help', run: () => w.setIntro('whatsNew') },
       { key: 'welcome', label: 'Welcome tour', meta: 'Help', run: () => w.setIntro('welcome') },
