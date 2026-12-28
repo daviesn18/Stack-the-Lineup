@@ -4,7 +4,8 @@
       {
         "appIDs": ["6R6HA6RU2S.com.nickdavies.LineupBuilder.Lineup-Builder"],
         "components": [
-          { "/": "/join/*", "comment": "Invite links to coach a shared team (Merge 4)" }
+          { "/": "/join/*", "comment": "Invite links to coach a shared team (Merge 4)" },
+          { "/": "/auth/confirm", "?": { "type": "email" }, "comment": "Sign-up confirmation emails (iOS build 50 and later). Password resets, invites and email changes stay on the web" }
         ]
       }
     ]
