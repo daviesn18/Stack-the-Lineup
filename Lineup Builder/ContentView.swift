@@ -375,6 +375,8 @@ struct ContentView: View {
                 store.load()
                 // Account teams (Merge 0b): pull, merge and push with Supabase.
                 store.syncAccount()
+                // Signed out, with teams from an account that may be deleted.
+                if AccountManager.shared.isLoaded { Task { await store.removeAccountIfDeleted() } }
                 // Where teams live (CloudKit vs account), once a day, to time the hard cutover.
                 store.sendDailyStorageSignalIfNeeded()
                 // Pull CloudKit changes (owned + shared teams) concurrently.

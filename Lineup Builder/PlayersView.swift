@@ -193,6 +193,7 @@ struct PlayersView: View {
         if showsAccountPrompt {
             Section {
                 AccountPromptCard(
+                    signingBackIn: !store.accountTeamIDs.isEmpty,
                     onCreate: {
                         Analytics.signal("account.prompt.tapped", parameters: ["action": "create"])
                         signInStart = .create
@@ -635,6 +636,9 @@ private struct TeamCardView: View {
 private struct AccountPromptCard: View {
     static let snoozeDays: Double = 30
 
+    /// The session ended with the account's teams still here. They're in an
+    /// account already, so a new one is the wrong thing to offer.
+    let signingBackIn: Bool
     let onCreate: () -> Void
     let onSignIn: () -> Void
     let onDismiss: () -> Void
@@ -650,9 +654,11 @@ private struct AccountPromptCard: View {
                     .accessibilityHidden(true)
 
                 VStack(alignment: .leading, spacing: 3) {
-                    Text("Save your team to an account")
+                    Text(signingBackIn ? "Sign back in to sync" : "Save your team to an account")
                         .font(.headline)
-                    Text("Back up your roster and game history, and plan lineups on iPhone, iPad and app.stackthelineup.com.")
+                    Text(signingBackIn
+                         ? "You've been signed out. Your account's teams are still here, but changes won't sync until you sign in."
+                         : "Back up your roster and game history, and plan lineups on iPhone, iPad and app.stackthelineup.com.")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -676,18 +682,20 @@ private struct AccountPromptCard: View {
             }
 
             HStack(spacing: 8) {
-                Button(action: onCreate) {
-                    Text("Create Account")
+                Button(action: signingBackIn ? onSignIn : onCreate) {
+                    Text(signingBackIn ? "Sign In" : "Create Account")
                         .font(.subheadline.weight(.semibold))
                         .padding(.horizontal, 6)
                 }
                 .buttonStyle(.borderedProminent)
                 .buttonBorderShape(.capsule)
 
-                Button("Sign In", action: onSignIn)
-                    .font(.subheadline)
-                    .buttonStyle(.borderless)
-                    .padding(.horizontal, 8)
+                if !signingBackIn {
+                    Button("Sign In", action: onSignIn)
+                        .font(.subheadline)
+                        .buttonStyle(.borderless)
+                        .padding(.horizontal, 8)
+                }
             }
             .padding(.leading, 48)
         }
