@@ -70,7 +70,37 @@ export interface EntitlementState {
   asOf: string;
 }
 
-interface Purchase { store?: string; is_sandbox?: boolean; purchase_date?: string }
+interface Purchase {
+  store?: string; is_sandbox?: boolean; purchase_date?: string;
+  /** Subscriptions only. */
+  expires_date?: string | null; grace_period_expires_date?: string | null; refunded_at?: string | null;
+}
+
+/**
+ * Whether a product grants Pro. Everything we sell does: the App Store's
+ * com.stackthelineup.pro and .pro.yearly, the web's stl_pro_yearly_web, and
+ * RevenueCat's own promotional grants of the entitlement (rc_promo_pro_…).
+ */
+const isProProduct = (id: string) => /^(com\.stackthelineup\.pro|stl_pro_|rc_promo_pro_)/.test(id);
+
+/** The longest-lasting real (not sandbox, not refunded, not expired) Pro purchase, or null. */
+function bestRealPurchase(
+  subscriptions: Record<string, Purchase>, nonSubscriptions: Record<string, Purchase[]>, nowMs: number,
+): { productId: string; purchase: Purchase; expiresAt: string | null } | null {
+  const real = (p: Purchase) => p.is_sandbox === false && !p.refunded_at;
+  for (const [productId, purchases] of Object.entries(nonSubscriptions)) {
+    const purchase = isProProduct(productId) ? purchases.filter(real).at(-1) : undefined;
+    if (purchase) return { productId, purchase, expiresAt: null }; // lifetime: nothing outlasts it
+  }
+  let best: { productId: string; purchase: Purchase; expiresAt: string } | null = null;
+  for (const [productId, purchase] of Object.entries(subscriptions)) {
+    if (!isProProduct(productId) || !real(purchase)) continue;
+    const expiresAt = later(purchase.expires_date, purchase.grace_period_expires_date);
+    if (!expiresAt || !(Date.parse(expiresAt) > nowMs)) continue;
+    if (!best || Date.parse(expiresAt) > Date.parse(best.expiresAt)) best = { productId, purchase, expiresAt };
+  }
+  return best;
+}
 
 const later = (a: string | null | undefined, b: string | null | undefined) =>
   !a ? (b ?? null) : !b ? a : Date.parse(a) >= Date.parse(b) ? a : b;
@@ -81,6 +111,11 @@ const later = (a: string | null | undefined, b: string | null | undefined) =>
  * expires_date (lifetime) or one still in the future, counting Apple's
  * billing-grace period. Sandbox purchases (Xcode, TestFlight, Stripe test
  * mode) grant Pro only where allowSandbox is set, which is staging.
+ *
+ * RevenueCat names one product per entitlement, the longest-lasting, sandbox
+ * or not. So a TestFlight coach's never-ending sandbox $4.99 purchase hides the
+ * subscription they really pay for. When the named one is a sandbox purchase
+ * we don't accept, look through the customer's other purchases for a real one.
  */
 export function entitlementFromSubscriber(
   response: unknown,
@@ -113,6 +148,15 @@ export function entitlementFromSubscriber(
   const expiresAt = ent.expires_date == null ? null : later(ent.expires_date, ent.grace_period_expires_date);
   const unexpired = expiresAt === null || Date.parse(expiresAt) > nowMs;
   const sandboxBlocked = purchase?.is_sandbox === true && !allowSandbox;
+  if (sandboxBlocked) {
+    const real = bestRealPurchase(sub.subscriptions ?? {}, sub.non_subscriptions ?? {}, nowMs);
+    if (real) {
+      return {
+        isPro: true, expiresAt: real.expiresAt, store: storeFrom(real.purchase.store),
+        productId: real.productId, managementUrl, asOf,
+      };
+    }
+  }
   const isPro = unexpired && !sandboxBlocked;
 
   return {

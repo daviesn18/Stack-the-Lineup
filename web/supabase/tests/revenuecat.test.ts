@@ -98,6 +98,43 @@ describe('entitlementFromSubscriber', () => {
     assert.equal(entitlementFromSubscriber(body, { allowSandbox: true }).isPro, true);
   });
 
+  // Seen in production 2026-12-27: a TestFlight phone's $4.99 purchase hid a paid web subscription.
+  const sandboxLifetime = { 'com.stackthelineup.pro': [{ id: 'x', store: 'app_store', is_sandbox: true }] };
+  const namesSandboxLifetime = { pro: { expires_date: null, product_identifier: 'com.stackthelineup.pro' } };
+  const web = (over: Record<string, unknown> = {}) => ({
+    stl_pro_yearly_web: { store: 'rc_billing', is_sandbox: false, expires_date: at(365), refunded_at: null, ...over },
+  });
+
+  test('a sandbox purchase never hides a real subscription', () => {
+    const r = entitlementFromSubscriber(subscriber({
+      entitlements: namesSandboxLifetime, non_subscriptions: sandboxLifetime, subscriptions: web(),
+    }), { allowSandbox: false });
+    assert.deepEqual([r.isPro, r.expiresAt, r.store, r.productId], [true, at(365), 'stripe', 'stl_pro_yearly_web']);
+  });
+
+  test('behind a sandbox purchase, only a live, paid, real Pro product counts', () => {
+    const pro = (subscriptions: Record<string, unknown>) => entitlementFromSubscriber(subscriber({
+      entitlements: namesSandboxLifetime, non_subscriptions: sandboxLifetime, subscriptions,
+    }), { allowSandbox: false }).isPro;
+    assert.equal(pro({}), false);
+    assert.equal(pro(web({ expires_date: at(-1) })), false);
+    assert.equal(pro(web({ refunded_at: at(-1) })), false);
+    assert.equal(pro(web({ is_sandbox: true })), false);
+    assert.equal(pro(web({ is_sandbox: undefined })), false);
+    assert.equal(pro({ something_else: { store: 'stripe', is_sandbox: false, expires_date: at(30) } }), false);
+    assert.equal(pro(web({ expires_date: at(-1), grace_period_expires_date: at(3) })), true);
+  });
+
+  test('a real lifetime purchase behind a sandbox one is Pro for good', () => {
+    const r = entitlementFromSubscriber(subscriber({
+      entitlements: namesSandboxLifetime, subscriptions: web(),
+      non_subscriptions: { 'com.stackthelineup.pro': [
+        { id: 'real', store: 'app_store', is_sandbox: false }, { id: 'x', store: 'app_store', is_sandbox: true },
+      ] },
+    }), { allowSandbox: false });
+    assert.deepEqual([r.isPro, r.expiresAt, r.store], [true, null, 'app_store']);
+  });
+
   test('no pro entitlement at all is free', () => {
     const r = entitlementFromSubscriber(subscriber({ entitlements: {}, subscriptions: {} }), { allowSandbox: true });
     assert.equal(r.isPro, false);
