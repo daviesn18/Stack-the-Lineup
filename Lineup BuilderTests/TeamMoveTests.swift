@@ -641,3 +641,39 @@ final class ImportFreshIDTests: XCTestCase {
                       "another team's file gets fresh ids")
     }
 }
+
+/// What the move's read-back compares.
+@MainActor
+final class TeamMoveReadBackTests: XCTestCase {
+    private var slots = LineupSlots()
+
+    /// The rows the server holds after a push, which never sends the open lineup.
+    private func pushed(_ team: Team) -> TeamRows {
+        var rows = TeamRowMapper.rows(from: team, slots: &slots).rows
+        rows.team.currentLineupID = nil
+        return rows
+    }
+
+    private func team() -> Team {
+        var t = Team()
+        t.name = "Cubs"
+        t.players = [Player(firstName: "Sam", lastName: "Lee", number: "7")]
+        return t
+    }
+
+    func testAFaithfulCopyMatchesThoughTheOpenLineupIsNeverSent() {
+        let t = team()
+        let server = pushed(t)
+        XCTAssertEqual(SupabaseTeamSync.readBack(of: t, slots: slots, server: server), .match)
+    }
+
+    func testMissingOrChangedDataStillFails() {
+        let t = team()
+        var noPlayers = pushed(t); noPlayers.players = [:]
+        XCTAssertEqual(SupabaseTeamSync.readBack(of: t, slots: slots, server: noPlayers), .mismatch)
+        var noLineup = pushed(t); noLineup.lineups = [:]
+        XCTAssertEqual(SupabaseTeamSync.readBack(of: t, slots: slots, server: noLineup), .mismatch)
+        var renamed = pushed(t); renamed.team.name = "Reds"
+        XCTAssertEqual(SupabaseTeamSync.readBack(of: t, slots: slots, server: renamed), .mismatch)
+    }
+}

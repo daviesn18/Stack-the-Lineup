@@ -133,3 +133,80 @@ final class PurchaseManagerAccountTests: XCTestCase {
         XCTAssertEqual(manager.status, .pro)
     }
 }
+
+/// Pro bought before 4.0 has to reach the account when the coach signs in, even
+/// though RevenueCat tells the server nothing (seen on staging 2026-12-28).
+@MainActor
+final class PullProOntoAccountTests: XCTestCase {
+    private let coach = UUID(uuidString: "3F1C2B4A-1111-4222-8333-444455556666")!
+    private var id: String { coach.uuidString.lowercased() }
+    private var asked = 0
+
+    override func setUp() async throws {
+        #if DEBUG
+        PurchaseManager.setProTestingOverride(nil)
+        #endif
+        asked = 0
+        AccountPro.save(free)
+    }
+
+    override func tearDown() async throws { AccountPro.save(nil) }
+
+    private var free: AccountPro.Snapshot { .init(userID: id, isPro: false, expiresAt: nil, store: nil) }
+    private var lifetime: AccountPro.Snapshot { .init(userID: id, isPro: true, expiresAt: nil, store: nil) }
+
+    private func pull(
+        _ manager: PurchaseManager, appStorePro: Bool = true, ready: Bool = true, reached: Bool = true,
+        answer: AccountPro.Snapshot?, whileWaiting: () -> Void = {}
+    ) async {
+        await manager.pullProOntoAccount(
+            userID: coach, appStorePro: { appStorePro }, ready: { _ in ready },
+            askServer: { self.asked += 1; whileWaiting(); return reached }, fetch: { _ in answer })
+    }
+
+    func testAppStoreProReachesTheAccount() async {
+        let manager = PurchaseManager()
+        await pull(manager, answer: lifetime)
+        XCTAssertEqual(asked, 1)
+        XCTAssertEqual(AccountPro.cached(), lifetime)
+        XCTAssertEqual(manager.status, .pro)
+    }
+
+    func testNothingToAskWhenTheAccountIsProOrTheDeviceIsNot() async {
+        let manager = PurchaseManager()
+        await pull(manager, appStorePro: false, answer: lifetime)
+        AccountPro.save(lifetime)
+        await pull(manager, answer: lifetime)
+        XCTAssertEqual(asked, 0)
+    }
+
+    func testWaitsUntilTheAccountHasAnsweredAndRevenueCatIsLoggedIn() async {
+        let manager = PurchaseManager()
+        await pull(manager, ready: false, answer: lifetime)
+        AccountPro.save(nil)
+        await pull(manager, answer: lifetime)
+        XCTAssertEqual(asked, 0)
+    }
+
+    func testAsksOncePerLaunchWhenTheServerSaysNo() async {
+        let manager = PurchaseManager()
+        await pull(manager, answer: free)
+        await pull(manager, answer: free)
+        XCTAssertEqual(asked, 1)
+    }
+
+    func testAsksAgainAfterBeingOffline() async {
+        let manager = PurchaseManager()
+        await pull(manager, reached: false, answer: nil)
+        XCTAssertEqual(AccountPro.cached(), free)
+        await pull(manager, answer: lifetime)
+        XCTAssertEqual(asked, 2)
+        XCTAssertEqual(AccountPro.cached(), lifetime)
+    }
+
+    func testAnAnswerForSomeoneWhoSignedOutIsDropped() async {
+        let manager = PurchaseManager()
+        await pull(manager, answer: lifetime, whileWaiting: { AccountPro.save(nil) })
+        XCTAssertNil(AccountPro.cached())
+    }
+}

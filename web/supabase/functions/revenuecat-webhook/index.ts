@@ -22,7 +22,7 @@
 
 import { createClient } from 'npm:@supabase/supabase-js@2';
 
-import { accountsFromEvent, authMismatch, authorized, entitlementFromSubscriber } from '../_shared/revenuecat.ts';
+import { accountsFromEvent, authMismatch, authorized, refreshEntitlement } from '../_shared/revenuecat.ts';
 
 const json = (status: number, body: Record<string, unknown>) =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
@@ -59,35 +59,14 @@ Deno.serve(async (req) => {
 
   const results: Record<string, string> = {};
   for (const { revenueCatId, userId } of accounts) {
-    const res = await fetch(`https://api.revenuecat.com/v1/subscribers/${encodeURIComponent(revenueCatId)}`, {
-      headers: { Authorization: `Bearer ${apiKey}`, Accept: 'application/json' },
+    const result = await refreshEntitlement({ revenueCatId, userId }, {
+      apiKey, allowSandbox, fetch, apply: (args) => admin.rpc('apply_revenuecat_entitlement', args),
     });
-    if (!res.ok) {
-      console.error('revenuecat-webhook: subscriber read failed', type, res.status);
-      return json(502, { error: 'RevenueCat read failed', status: res.status });
+    if (!result.ok) {
+      console.error('revenuecat-webhook:', type, result.detail);
+      return json(result.httpStatus, { error: result.error, ...(result.upstreamStatus && { status: result.upstreamStatus }) });
     }
-    let state;
-    try {
-      state = entitlementFromSubscriber(await res.json(), { allowSandbox });
-    } catch (e) {
-      console.error('revenuecat-webhook: unreadable subscriber', type, String(e));
-      return json(502, { error: 'Unreadable RevenueCat response' });
-    }
-
-    const { data, error } = await admin.rpc('apply_revenuecat_entitlement', {
-      p_user_id: userId,
-      p_is_pro: state.isPro,
-      p_expires_at: state.expiresAt,
-      p_store: state.store,
-      p_product_id: state.productId,
-      p_management_url: state.managementUrl,
-      p_as_of: state.asOf,
-    });
-    if (error) {
-      console.error('revenuecat-webhook: apply failed', type, error.code, error.message);
-      return json(500, { error: 'Entitlement write failed' });
-    }
-    results[userId] = String(data);
+    results[userId] = result.outcome;
   }
 
   // Ids and outcomes only (no receipts, emails or prices), for the function logs.
