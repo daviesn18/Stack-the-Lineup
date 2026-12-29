@@ -78,19 +78,19 @@ nonisolated enum AccountSharing {
     }
 
     static func setRole(team: UUID, role: TeamRole) async throws {
-        try await call {
+        _ = try await call {
             try await supabase.rpc("set_invite_role", params: TeamRoleParams(p_team: team, p_role: role.rawValue)).execute()
         }
     }
 
     static func remove(coach: UUID, team: UUID) async throws {
-        try await call {
+        _ = try await call {
             try await supabase.rpc("remove_team_member", params: MemberParams(p_team: team, p_user: coach)).execute()
         }
     }
 
     static func stopSharing(team: UUID) async throws {
-        try await call { try await supabase.rpc("stop_sharing", params: TeamParam(p_team: team)).execute() }
+        _ = try await call { try await supabase.rpc("stop_sharing", params: TeamParam(p_team: team)).execute() }
     }
 
     /// Nil for a link that's unknown, revoked, or for a deleted team.
