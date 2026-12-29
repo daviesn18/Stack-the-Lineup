@@ -2,16 +2,29 @@ import SwiftUI
 import TipKit
 
 // MARK: - Welcome Cards (New-User First-Launch Flow)
-// Three short cards shown on first launch, ending in "Start the tour". The tour
-// itself is the anchored TipKit walkthrough in ContextualTips.swift — these
+// Two short cards shown on first launch, then the account and team screens in
+// FirstTimeSetup.swift, then the tour. The tour itself is the anchored TipKit walkthrough in ContextualTips.swift — these
 // cards only set the frame. Skipping arms TourInSettingsTip so the coach still
 // learns where to find it. Ongoing reference help lives in the per-tab info
 // button (see AppPage.tips).
 // Gated by "hasCompletedTutorial" — existing users already have this set to true.
 
 struct WelcomeCardsView: View {
+    @EnvironmentObject private var store: LineupStore
+    @EnvironmentObject private var account: AccountManager
     @Environment(\.dismiss) var dismiss
+    @AppStorage("accountPromptDismissedAt") private var accountPromptDismissedAt: Double = 0
     @State private var currentPage = 0
+    @State private var step: FirstTimeSetup.Step =
+        UserDefaults.standard.bool(forKey: FirstTimeSetup.sawCardsKey) ? .account : .cards
+    /// Skip or Not Now. Signing in afterwards still counts.
+    @State private var declinedAccount = false
+    /// Gave up waiting for a new sign-in's teams.
+    @State private var stoppedWaiting = false
+
+    /// An invite or a shared file is waiting behind this screen. The coach is
+    /// here for that team, so they aren't asked to make one.
+    var teamIncoming = false
 
     private struct WelcomeCard {
         let icon: String
@@ -19,9 +32,6 @@ struct WelcomeCardsView: View {
         let tint: Color
         let title: String
         let body: String
-        /// A web address shown under the body, for the coach to type on a
-        /// computer. Display only: tapping it mid-onboarding would leave the app.
-        var webAddress: String? = nil
         let cta: String
     }
 
@@ -42,18 +52,76 @@ struct WelcomeCardsView: View {
             body: "Set your league's rules once — fielding minimums, bench limits, pitching caps. The app flags a problem the moment you create one.",
             cta: "Next"
         ),
-        WelcomeCard(
-            icon: "laptopcomputer.and.iphone",
-            iconColor: .indigo,
-            tint: Color.indigo.opacity(0.12),
-            title: "Your teams, on every device.",
-            body: "Create a free account in Settings, then sign in on your computer to plan lineups on the web.",
-            webAddress: SupabaseConfig.webAppURL.host() ?? "app.stackthelineup.com",
-            cta: "Start the tour"
-        ),
     ]
 
+    private var nextStep: FirstTimeSetup.Step {
+        FirstTimeSetup.next(signedIn: account.isSignedIn, declinedAccount: declinedAccount,
+                            teamsLoaded: store.accountSyncStatus != nil || stoppedWaiting,
+                            hasTeam: store.hasTeamOfTheirOwn, teamIncoming: teamIncoming)
+    }
+
+    private func advance() {
+        UserDefaults.standard.set(true, forKey: FirstTimeSetup.sawCardsKey)
+        let next = nextStep
+        if next == .done { finish() } else { withAnimation { step = next } }
+    }
+
+    private func finish() {
+        guard step != .done else { return }
+        step = .done
+        UserDefaults.standard.set(true, forKey: "hasCompletedTutorial")
+        UserDefaults.standard.removeObject(forKey: FirstTimeSetup.sawCardsKey)
+        if !teamIncoming { store.leaveBlankTeam() }
+        dismiss()
+    }
+
     var body: some View {
+        Group {
+            switch step {
+            case .cards:
+                cardsView
+            case .account, .loadingTeams, .team, .done:
+                NavigationStack { setupScreen }
+            }
+        }
+        // Signed in, the account's teams arrived, or an invite was opened:
+        // whatever changed, go to the screen that now fits.
+        .onChange(of: nextStep) { _, _ in
+            if step != .cards { advance() }
+        }
+        .onAppear {
+            // Back after confirming an email, perhaps already signed in.
+            if step != .cards { advance() }
+        }
+        .interactiveDismissDisabled()
+    }
+
+    @ViewBuilder
+    private var setupScreen: some View {
+        switch step {
+        case .account:
+            SetupAccountStep(onNotNow: {
+                declinedAccount = true
+                // They've just answered this; the Players tab asks again later.
+                accountPromptDismissedAt = Date().timeIntervalSince1970
+                Analytics.signal("setup.account.notNow")
+                advance()
+            })
+        case .loadingTeams:
+            ProgressView("Checking for your teams…")
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .task {
+                    try? await Task.sleep(for: FirstTimeSetup.teamsWait)
+                    if !Task.isCancelled { stoppedWaiting = true }
+                }
+        case .team, .done:
+            SetupTeamStep(signedIn: account.isSignedIn, onDone: finish)
+        case .cards:
+            EmptyView()
+        }
+    }
+
+    private var cardsView: some View {
         ZStack {
             Color.black.opacity(0.45)
                 .ignoresSafeArea()
@@ -66,13 +134,15 @@ struct WelcomeCardsView: View {
                     HStack {
                         Spacer()
                         Button("Skip") {
-                            UserDefaults.standard.set(true, forKey: "hasCompletedTutorial")
                             // Skip leaves the tour: retire arc 1, and arm the one
                             // tip that points at the Settings re-entry row.
                             TipsConfigurator.exitArcOne()
                             TourState.welcomeSkipped = true
                             Analytics.signal("tour.welcome.skipped")
-                            dismiss()
+                            // Straight to naming the team: without that they'd
+                            // start in an "Unnamed Team".
+                            declinedAccount = true
+                            advance()
                         }
                         .font(.subheadline)
                         .foregroundColor(Color(.tertiaryLabel))
@@ -109,19 +179,7 @@ struct WelcomeCardsView: View {
                         .multilineTextAlignment(.center)
                         .padding(.horizontal, 28)
                         .fixedSize(horizontal: false, vertical: true)
-                        .padding(.bottom, card.webAddress == nil ? 24 : 14)
-
-                    if let address = card.webAddress {
-                        Label(address, systemImage: "globe")
-                            .font(.callout.weight(.semibold))
-                            .foregroundStyle(card.iconColor)
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 8)
-                            .background(card.tint, in: Capsule())
-                            .textSelection(.enabled)
-                            .accessibilityLabel("Web address: \(address)")
-                            .padding(.bottom, 24)
-                    }
+                        .padding(.bottom, 24)
 
                     // Dot progress
                     HStack(spacing: 6) {
@@ -141,17 +199,14 @@ struct WelcomeCardsView: View {
                                 currentPage += 1
                             }
                         } else {
-                            UserDefaults.standard.set(true, forKey: "hasCompletedTutorial")
-                            dismiss()
+                            advance()
                         }
                     } label: {
                         HStack(spacing: 6) {
                             Text(card.cta)
                                 .font(.headline)
-                            if currentPage < cards.count - 1 {
-                                Image(systemName: "chevron.right")
-                                    .font(.subheadline.bold())
-                            }
+                            Image(systemName: "chevron.right")
+                                .font(.subheadline.bold())
                         }
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 14)
@@ -171,7 +226,6 @@ struct WelcomeCardsView: View {
                 .animation(.spring(duration: 0.35), value: currentPage)
             }
         }
-        .interactiveDismissDisabled()
     }
 }
 
@@ -442,6 +496,8 @@ struct QuickTipsView: View {
 
 #Preview("Welcome Cards") {
     WelcomeCardsView()
+        .environmentObject(LineupStore())
+        .environmentObject(AccountManager.shared)
 }
 
 #Preview("Quick Tips") {

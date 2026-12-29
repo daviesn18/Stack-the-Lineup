@@ -244,7 +244,8 @@ struct PlayersView: View {
                     .listRowInsets(EdgeInsets())
                     .listRowBackground(Color.clear)
                     .listRowSeparator(.hidden)
-            } else {
+            } else if !store.players.isEmpty {
+                // With no players yet, the empty state below has the buttons.
                 addPlayersCard
             }
         }
@@ -273,12 +274,12 @@ struct PlayersView: View {
     @ViewBuilder
     private var emptyStateSection: some View {
         if store.players.isEmpty {
-            ContentUnavailableView(
-                "No Players Yet",
-                systemImage: "person.badge.plus",
-                description: Text("Add players one at a time, paste your whole roster at once, or import from GameChanger.")
-            )
-            .listRowBackground(Color.clear)
+            if isReadOnly {
+                ContentUnavailableView("No Players Yet", systemImage: "person.badge.plus")
+                    .listRowBackground(Color.clear)
+            } else {
+                addFirstPlayers
+            }
         }
     }
 
@@ -305,6 +306,46 @@ struct PlayersView: View {
                 }
             }
         }
+    }
+
+    private var addFirstPlayers: some View {
+        ContentUnavailableView {
+            Label("Add Your Players", systemImage: "person.badge.plus")
+        } description: {
+            Text("Add manually or import from GameChanger")
+                .fixedSize(horizontal: false, vertical: true)   // narrow iPad column
+        } actions: {
+            VStack(spacing: 8) {
+                Menu {
+                    Button { showingAddPlayer = true } label: {
+                        Label("New Player", systemImage: "person.badge.plus")
+                    }
+                    Button { showingBulkAdd = true } label: {
+                        Label("Bulk Add", systemImage: "list.bullet")
+                    }
+                } label: {
+                    Text("Add Players")
+                        .font(.headline)
+                        .frame(maxWidth: 280, minHeight: 36)
+                }
+                .buttonStyle(.borderedProminent)
+                .tourTip(Tour.players.currentTip as? PlayersAddTip, arrowEdge: .top,
+                         enabled: horizontalSizeClass != .regular && isTourTabActive)
+
+                Button {
+                    Analytics.signal("roster.import.started")
+                    showingImportInstructions = true
+                } label: {
+                    Text("Import Roster")
+                        .font(.headline)
+                        .frame(maxWidth: 280, minHeight: 36)
+                }
+                .buttonStyle(.bordered)
+                .tourTip(Tour.players.currentTip as? PlayersImportTip, arrowEdge: .top,
+                         enabled: horizontalSizeClass != .regular && isTourTabActive)
+            }
+        }
+        .listRowBackground(Color.clear)
     }
 
     private var addPlayersCard: some View {

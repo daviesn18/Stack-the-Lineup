@@ -119,16 +119,20 @@ final class AccountManager: ObservableObject {
         Analytics.signal("account.signedIn", parameters: ["method": "email"])
     }
 
-    /// Returns true when the account is ready now, false when the coach must
-    /// confirm their email first (the link signs them in: here when it opens the
-    /// app, see ConfirmLink; otherwise on the web, and they sign in here).
+    /// Whether the account is ready now, the coach must confirm their email
+    /// first (the link signs them in: here when it opens the app, see
+    /// ConfirmLink; otherwise on the web, and they sign in here), or the email
+    /// already has an account.
     /// `invite`: a team invite the coach opened before making the account. It's
     /// kept on the account so they join wherever they confirm and sign in.
-    func signUp(email: String, password: String, invite: String? = nil, botCheck: String?) async throws -> Bool {
+    func signUp(email: String, password: String, invite: String? = nil, botCheck: String?) async throws -> SignUpOutcome {
         let data: [String: AnyJSON]? = invite.map { [PendingInvite.metadataKey: .string($0)] }
         let response = try await supabase.auth.signUp(email: email, password: password, data: data, redirectTo: SupabaseConfig.webAppURL, captchaToken: botCheck)
-        Analytics.signal("account.signedUp", parameters: ["method": "email", "needsConfirmation": response.session == nil ? "true" : "false"])
-        return response.session != nil
+        let outcome = SignUpOutcome(hasSession: response.session != nil, identityCount: response.user.identities?.count)
+        if outcome != .alreadyRegistered {
+            Analytics.signal("account.signedUp", parameters: ["method": "email", "needsConfirmation": outcome == .needsConfirmation ? "true" : "false"])
+        }
+        return outcome
     }
 
     /// Emails a reset link; it opens the web app's Choose a password page.

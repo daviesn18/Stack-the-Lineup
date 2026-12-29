@@ -86,9 +86,37 @@ nonisolated enum AccountLabel {
     }
 }
 
+// MARK: - Creating an account
+
+/// What came of an email sign-up.
+nonisolated enum SignUpOutcome: Equatable {
+    case signedIn
+    case needsConfirmation
+    /// The email has a confirmed account. Supabase answers as if it made a new
+    /// one, but sends no email; the only sign is a user with no identities.
+    case alreadyRegistered
+
+    init(hasSession: Bool, identityCount: Int?) {
+        if hasSession { self = .signedIn }
+        else { self = identityCount == 0 ? .alreadyRegistered : .needsConfirmation }
+    }
+
+    /// Shown when the coach isn't signed in after creating an account. The same
+    /// words whether the email was new or not, so the app doesn't tell a
+    /// stranger which addresses have accounts (the web page does the same).
+    static func checkEmailNotice(joiningTeam: Bool) -> String {
+        "New here? Open the link in the email we just sent to confirm your account. "
+            + "Already have an account? Sign in below, or reset your password."
+            + (joiningTeam ? " You'll join the team as soon as you're in." : "")
+    }
+}
+
 // MARK: - Error wording
 
 nonisolated enum AuthErrorWording {
+    /// Supabase turned the request away for want of a bot check.
+    static func needsBotCheck(_ raw: String) -> Bool { raw.lowercased().contains("captcha") }
+
     /// A coach-facing sentence for a Supabase auth error message, or nil when
     /// there's nothing to say (the coach cancelled).
     static func message(for raw: String) -> String? {
@@ -103,7 +131,7 @@ nonisolated enum AuthErrorWording {
         if text.contains("signups not allowed") || text.contains("signup_disabled") || (text.contains("sign-ups") && text.contains("disabled")) {
             return "New accounts aren't open yet. If you were invited, sign in with the email address the invite went to."
         }
-        if text.contains("captcha") {
+        if needsBotCheck(raw) {
             return "We couldn't check that you're not a bot. Check your connection and try again."
         }
         if text.contains("user already registered") {
