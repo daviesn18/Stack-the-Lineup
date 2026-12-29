@@ -67,7 +67,7 @@ nonisolated enum TeamMove {
             case .signedOut: return "Sign in to move this team to your account."
             case .alreadyInAccount: return "This team is already in your account."
             case .receivedShare, .readOnly: return "Only the head coach can move this team."
-            case .shared: return "Shared teams can move once co-coaching comes to accounts."
+            case .shared: return "This team is shared through iCloud, so it can't move to your account. It still works here as usual. For a new season, create a new team and invite your coaches to it."
             case .offline: return "Connect to the internet to move this team."
             case .shareCheckFailed: return "Couldn't check whether this team is shared. Try again in a moment."
             case .moveInProgress: return "This team is already moving to your account."
