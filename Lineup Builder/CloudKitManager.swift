@@ -1202,7 +1202,7 @@ actor CloudKitManager {
     /// participant taps "Accept" in a share invitation email or message.
     /// After acceptance, ContentView posts cloudKitShareAccepted to trigger a refresh.
     func acceptShare(metadata: CKShare.Metadata) async throws {
-        try await ckContainer.accept(metadata)
+        _ = try await ckContainer.accept(metadata)
         Task { @MainActor in
             Analytics.signal("team.share.accepted")
         }

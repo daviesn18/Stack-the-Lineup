@@ -156,7 +156,10 @@ final class AccountManager: ObservableObject {
     /// so a coach is never left with an Apple link to an account that's gone.
     func deleteAccount() async throws {
         if methods.contains(.apple) {
-            let credential = try await AppleReauthorizer().authorize()
+            guard let window = AppleReauthorizer.currentWindow else {
+                throw AccountError.message("Couldn't ask Apple to confirm. Nothing was deleted. Try again.")
+            }
+            let credential = try await AppleReauthorizer(window: window).authorize()
             guard let codeData = credential.authorizationCode, let code = String(data: codeData, encoding: .utf8) else {
                 throw AccountError.message("Apple didn't confirm. Nothing was deleted.")
             }
@@ -215,6 +218,14 @@ nonisolated enum AccountError: LocalizedError {
 /// function exchanges and revokes. Used only when deleting an account.
 final class AppleReauthorizer: NSObject, ASAuthorizationControllerDelegate, ASAuthorizationControllerPresentationContextProviding {
     private var continuation: CheckedContinuation<ASAuthorizationAppleIDCredential, Error>?
+    /// Where Apple's sheet goes.
+    private let window: UIWindow
+
+    static var currentWindow: UIWindow? {
+        UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first
+    }
+
+    init(window: UIWindow) { self.window = window }
 
     /// Nonisolated to avoid the iOS 26.0-26.3 isolated-deinit crash.
     nonisolated deinit {}
@@ -249,8 +260,6 @@ final class AppleReauthorizer: NSObject, ASAuthorizationControllerDelegate, ASAu
     }
 
     nonisolated func presentationAnchor(for controller: ASAuthorizationController) -> ASPresentationAnchor {
-        MainActor.assumeIsolated {
-            UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first ?? ASPresentationAnchor()
-        }
+        MainActor.assumeIsolated { window }
     }
 }
