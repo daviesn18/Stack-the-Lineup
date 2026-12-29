@@ -261,7 +261,7 @@ extension LineupStore {
     /// The team goes back to being a CloudKit (or device-only) team with its
     /// own record name. The server copy stays: a retry merges with it by id,
     /// and until then the sync pass leaves it alone (its id is excluded).
-    private func rollBackMove(_ id: UUID, record: TeamMoveRecord) {
+    func rollBackMove(_ id: UUID, record: TeamMoveRecord) {
         accountTeamIDs.remove(id)
         accountEditCounts[id] = nil
         guard let idx = teams.firstIndex(where: { $0.id == id }) else { saveLocalOnly(); return }
