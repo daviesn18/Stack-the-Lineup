@@ -128,14 +128,49 @@ extension LineupStore {
               await accountWasDeleted(userID),
               // Signed in, or signed out properly, while the server answered.
               AccountTeamStore.signedInAccount() == userID, !isSignedIn() else { return }
+        await removeDeletedAccount(userID)
+    }
+
+    /// The same check while still signed in, after a sync pass. Deleting an
+    /// account doesn't cancel the sign-ins already on other devices: they keep
+    /// working for up to an hour, in which the pass just finds the teams gone
+    /// and new ones could never be saved. Returns whether the account is gone.
+    func signOutIfAccountDeleted(_ sync: SupabaseTeamSync) async -> Bool {
+        // A team on its way into the account settles first (it rolls back when
+        // the account is gone). The next pass asks again.
+        guard movingTeamID == nil, let userID = AccountTeamStore.signedInAccount(),
+              AccountTeamStore.accountServer() == SupabaseConfig.environment,
+              await accountWasDeleted(userID),
+              // Signed out, or in to another account, while the server answered.
+              accountSync === sync, AccountTeamStore.signedInAccount() == userID else { return false }
+        guard await removeDeletedAccount(userID) else { return false }
+        await endDeletedSession()
+        return true
+    }
+
+    /// Takes a deleted account off this device and says so. Returns false,
+    /// changing nothing, if things moved on while it looked for unfinished moves.
+    @discardableResult
+    private func removeDeletedAccount(_ userID: String) async -> Bool {
+        let moves = await accountSync?.moveRecords() ?? [:]
+        guard movingTeamID == nil, AccountTeamStore.signedInAccount() == userID else { return false }
+        // A move cut short never reached the account, so the team is still the
+        // coach's own: it stays, as it was before the move.
+        for (id, record) in moves where record.phase == .uploading && accountTeamIDs.contains(id) {
+            rollBackMove(id, record: record)
+        }
         let hadTeams = !accountTeamIDs.isEmpty
         Log.sync.notice("The account was deleted elsewhere; removing it from this device")
         await removeAccountFromDevice()
-        if hadTeams { showSyncNote("Your account was deleted, so its teams were removed from this device.") }
+        showSyncNote(hadTeams ? "Your account was deleted, so its teams were removed from this device."
+                              : "Your account was deleted, so you're signed out on this device.")
+        return true
     }
 
     /// True only when the server says the account doesn't exist.
     nonisolated static func askServerIfDeleted(_ userID: String) async -> Bool {
+        // Unit tests run sync passes with made-up accounts; they inject answers.
+        guard !isRunningUnitTests else { return false }
         do {
             let exists: Bool = try await supabase.rpc("account_exists", params: ["p_user": userID]).execute().value
             return !exists
@@ -231,6 +266,13 @@ extension LineupStore {
         let counts = accountEditCounts
 
         let outcome = await sync.sync(teams: accountTeams, excluding: others)
+        // Before applying: a deleted account's teams come back as "removed", and
+        // the coach would lose them without being told why.
+        if accountSync === sync, await signOutIfAccountDeleted(sync) {
+            accountSyncRunning = false
+            accountSyncAgain = false
+            return outcome
+        }
         // Signed out, or in to another account, while the pass ran: its teams
         // don't belong here any more.
         if accountSync === sync { applySyncOutcome(outcome, editCountsAtStart: counts) }

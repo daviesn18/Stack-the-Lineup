@@ -12,6 +12,7 @@ final class DeletedAccountTests: XCTestCase {
     private var previousAccount: String?
     private var previousServer: String?
     private var previousBlob: Data?
+    private var sessionsEnded = 0
     private let userID = UUID().uuidString.lowercased()
     private let otherID = UUID().uuidString.lowercased()
     private let device = Team(name: "Device")
@@ -36,6 +37,8 @@ final class DeletedAccountTests: XCTestCase {
         store.makeAccountSync = { SupabaseTeamSync(store: $0, client: unreachable) }
         store.accountSync = SupabaseTeamSync(store: folder, client: unreachable)
         store.accountWasDeleted = { _ in false }
+        sessionsEnded = 0
+        store.endDeletedSession = { [weak self] in self?.sessionsEnded += 1 }
     }
 
     override func tearDown() async throws {
@@ -93,6 +96,76 @@ final class DeletedAccountTests: XCTestCase {
             await store.removeAccountIfDeleted(isSignedIn: { false })
             assertKept("server \(server ?? "unknown")")
         }
+    }
+
+    // MARK: - Deleted elsewhere, still signed in here
+
+    func testAPassSignsOutOfADeletedAccountAndSaysWhy() async {
+        store.accountWasDeleted = { _ in true }
+        await store.syncAccountAndWait()
+        XCTAssertEqual(store.teams.map(\.id), [device.id])
+        XCTAssertNil(AccountTeamStore.signedInAccount())
+        XCTAssertNil(store.accountSync)
+        XCTAssertFalse(folderExists)
+        XCTAssertFalse(store.accountSyncRunning)
+        XCTAssertEqual(sessionsEnded, 1)
+        XCTAssertEqual(store.reuseToast, "Your account was deleted, so its teams were removed from this device.")
+    }
+
+    /// Build 51: an earlier pass had already taken the team away.
+    func testItSaysSoEvenWhenTheTeamsAreAlreadyGone() async {
+        store.teams = [device]
+        store.accountTeamIDs = []
+        store.accountWasDeleted = { _ in true }
+        await store.syncAccountAndWait()
+        XCTAssertNil(AccountTeamStore.signedInAccount())
+        XCTAssertEqual(sessionsEnded, 1)
+        XCTAssertEqual(store.reuseToast, "Your account was deleted, so you're signed out on this device.")
+    }
+
+    func testAPassLeavesALiveOrUnreachableAccountAlone() async {
+        await store.syncAccountAndWait()
+        assertKept("the account exists, or the server couldn't be asked")
+        XCTAssertEqual(sessionsEnded, 0)
+        XCTAssertNil(store.reuseToast)
+    }
+
+    func testAPassNeverAsksTheOtherServer() async {
+        AccountTeamStore.setAccountServer("somewhere else")
+        store.accountWasDeleted = { _ in XCTFail("asked the wrong server"); return true }
+        await store.syncAccountAndWait()
+        assertKept("other server")
+    }
+
+    func testSwitchingAccountsWhileTheServerAnswersSignsNobodyOut() async {
+        let other = otherID
+        store.accountWasDeleted = { [weak self] _ in
+            self?.store.accountWasDeleted = { _ in false }
+            self?.store.accountDidSignIn(other)
+            return true
+        }
+        await store.syncAccountAndWait()
+        XCTAssertEqual(AccountTeamStore.signedInAccount(), otherID)
+        XCTAssertEqual(sessionsEnded, 0)
+    }
+
+    func testATeamThatIsMovingIsLeftToSettle() async {
+        store.movingTeamID = account.id
+        store.accountWasDeleted = { _ in true }
+        await store.syncAccountAndWait()
+        assertKept("mid-move")
+        XCTAssertEqual(sessionsEnded, 0)
+    }
+
+    func testAMoveCutShortKeepsItsTeam() async {
+        await store.accountSync?.beginMove(account.id, record: TeamMoveRecord(
+            phase: .uploading, startedAt: Date(), ckRecordName: "team-original", backupFile: "backup.json"))
+        store.accountWasDeleted = { _ in true }
+        await store.syncAccountAndWait()
+        XCTAssertNil(AccountTeamStore.signedInAccount())
+        XCTAssertEqual(Set(store.teams.map(\.id)), [device.id, account.id])
+        XCTAssertEqual(store.teams.first { $0.id == account.id }?.ckRecordName, "team-original")
+        XCTAssertFalse(store.accountTeamIDs.contains(account.id))
     }
 
     // MARK: - A different account signs in
