@@ -27,7 +27,7 @@ nonisolated enum TeamSharePermission: String, Sendable, CaseIterable, Identifiab
     var explanation: String {
         switch self {
         case .readWrite:
-            return "They can add players and build positions. Finalizing the lineup stays with you."
+            return "They can add players, build positions and finalize the lineup."
         case .readOnly:
             return "They can see the roster and the lineup, but can't change anything."
         }
@@ -37,7 +37,7 @@ nonisolated enum TeamSharePermission: String, Sendable, CaseIterable, Identifiab
     var participantExplanation: String {
         switch self {
         case .readWrite:
-            return "You can add players and build positions. The head coach finalizes the lineup."
+            return "You can add players, build positions and finalize the lineup."
         case .readOnly:
             return "You can see the roster and the lineup. Only the head coach can make changes."
         }

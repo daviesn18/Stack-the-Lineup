@@ -4,7 +4,7 @@
 //
 //  Merge 4: Shared Teams on the account. The calls to the sharing functions
 //  in 20261124000000_shared_teams, and what the screens ask the store: this
-//  coach's role, whether they can change settings or finalize, and an invite
+//  coach's role, whether they can change settings, and an invite
 //  link waiting to be opened.
 //
 //  CloudKit teams keep CloudKitManager / TeamSharingView. Nothing here applies
@@ -209,11 +209,11 @@ extension LineupStore {
         access(for: teamID)?.canChangeSettings ?? true
     }
 
-    /// The head coach's name when this coach can't finalize the open team's
-    /// lineup (decision 4), or nil when they can.
-    var finalizeWaitingOn: String? {
-        guard let a = access(for: activeTeam.id), !a.isOwner else { return nil }
-        return a.ownerDisplayName
+    /// The name to put on a lineup this coach finalizes: their own on a team
+    /// they joined, where the team's coach name is the head coach's.
+    var finalizerName: String {
+        if let a = access(for: activeTeam.id), !a.isOwner { return a.myName ?? "" }
+        return activeTeam.coachName.trimmingCharacters(in: .whitespaces)
     }
 
     /// Opens the team a coach just joined, once the sync has brought it down.

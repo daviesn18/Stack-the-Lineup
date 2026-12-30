@@ -247,13 +247,7 @@ struct LineupView: View {
         .safeAreaInset(edge: .bottom) {
             VStack(spacing: 8) {
                 if let toast = scheduleImportToast {
-                    Text(toast)
-                        .font(.subheadline.bold())
-                        .foregroundColor(.white)
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 10)
-                        .background(Capsule().fill(Color(.label)))
-                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                    GameLogToast(text: toast)
                 }
                 ExportBar(
                     isCoachesGuideUnlocked: canExportCoachesGuide,

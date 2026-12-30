@@ -277,6 +277,13 @@ actor SupabaseTeamSync {
                     try await push(changes, rows: working)
                     state.lastPushAt = Date()
                     Log.sync.notice("Pushed team \(team.id, privacy: .public) to the account: \(changes.rowCount, privacy: .public) row(s)")
+                    // The fetch ran before this team was there, so it has no
+                    // access for it. Whoever makes a team owns it; without
+                    // this the sharing screen waits for a pass nothing starts.
+                    if serverRows == nil {
+                        outcome.access[team.id] = .newTeam(ownerID: me, ownerName: working.team.coachName)
+                        state.role = .owner
+                    }
                 } catch {
                     switch Self.classify(error) {
                     case .offline:
@@ -383,8 +390,8 @@ actor SupabaseTeamSync {
     ///   2. lineup and scheduled-game deletes first, so a replacement can't
     ///      collide with the one-lineup-per-game and (team, ical_uid) indexes;
     ///   3. players, games, templates and locks, which lineups point at;
-    ///   4. lineups, then their cells (save_innings), then finalized lineups
-    ///      again, because save_innings returns a lineup to draft;
+    ///   4. lineups, then their cells (save_innings, save_cells), then finalized
+    ///      lineups again, because saving cells returns a lineup to draft;
     ///   5. game logs and pitch counts; 6. soft deletes; 7. the pointers.
     private func push(_ c: TeamChangeSet, rows: TeamRows) async throws {
         let teamID = rows.teamID.uuidString
@@ -431,7 +438,19 @@ actor SupabaseTeamSync {
             try await client.rpc("save_innings", params: SaveInningsParams(p_lineup_id: lineupID, p_innings: .object(body)))
                 .execute()
         }
-        let refinalize = rows.lineups.values.filter { $0.status == "finalized" && c.innings[$0.id] != nil }
+        for (lineupID, innings) in c.cellChanges.sorted(by: { $0.key.uuidString < $1.key.uuidString }) {
+            var body: [String: JSONValue] = [:]
+            for (i, cells) in innings {
+                body[String(i)] = .object(Dictionary(uniqueKeysWithValues: cells.map {
+                    ($0.key.uuidString, $0.value.map(JSONValue.string) ?? .null)
+                }))
+            }
+            try await client.rpc("save_cells", params: SaveCellsParams(p_lineup_id: lineupID, p_changes: .object(body)))
+                .execute()
+        }
+        let refinalize = rows.lineups.values.filter {
+            $0.status == "finalized" && (c.innings[$0.id] != nil || c.cellChanges[$0.id] != nil)
+        }
         try await upsert("lineups", refinalize, softDeletable: true)
 
         try await upsert("game_logs", c.gameLogs, softDeletable: true)
@@ -676,6 +695,11 @@ private nonisolated struct IDOnly: Decodable { let id: UUID }
 private nonisolated struct SaveInningsParams: Encodable {
     let p_lineup_id: UUID
     let p_innings: JSONValue
+}
+
+private nonisolated struct SaveCellsParams: Encodable {
+    let p_lineup_id: UUID
+    let p_changes: JSONValue
 }
 
 private nonisolated struct PitchCountParams: Encodable {

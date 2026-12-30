@@ -57,20 +57,31 @@ final class TeamRowsSyncTests: XCTestCase {
         XCTAssertEqual(c.innings[lineupID]?[2], [:])
     }
 
-    func testOneCellEditSendsOneInning() {
+    /// Only the players who changed, so another coach's positions in the same
+    /// inning aren't sent back over whatever they've done since.
+    func testAnEditSendsOnlyTheCellsThatChanged() {
+        var w = baseRows()
+        w.cells[lineupID]?[0] = [p1: "P", p3: "C"]   // Cal takes over from Ben behind the plate
+        let c = TeamRowsDiff.changes(from: baseRows(), to: w)
+        XCTAssertEqual(c.cellChanges, [lineupID: [0: [p2: nil, p3: "C"]]], "Ava didn't move")
+        XCTAssertTrue(c.innings.isEmpty)
+        XCTAssertEqual(c.rowCount, 1)
+    }
+
+    func testReplacingAPlayerTakesTheOldOneOut() {
         var w = baseRows()
         w.cells[lineupID]?[1] = [p2: "SS"]
         let c = TeamRowsDiff.changes(from: baseRows(), to: w)
-        XCTAssertEqual(c.innings, [lineupID: [1: [p2: "SS"]]])
+        XCTAssertEqual(c.cellChanges, [lineupID: [1: [p1: nil, p2: "SS"]]])
         XCTAssertNil(c.team)
         XCTAssertTrue(c.lineups.isEmpty)
         XCTAssertEqual(c.rowCount, 1)
     }
 
-    func testClearingAnInningSendsAnEmptyInning() {
+    func testClearingAnInningTakesEachPlayerOut() {
         var w = baseRows()
         w.cells[lineupID]?[1] = nil
-        XCTAssertEqual(TeamRowsDiff.changes(from: baseRows(), to: w).innings, [lineupID: [1: [:]]])
+        XCTAssertEqual(TeamRowsDiff.changes(from: baseRows(), to: w).cellChanges, [lineupID: [1: [p1: nil]]])
     }
 
     func testShorterLineupIsTrimmed() {
@@ -155,6 +166,46 @@ final class TeamRowsSyncTests: XCTestCase {
         let r = TeamRowsMerge.merge(base: baseRows(), local: l, server: s)
         XCTAssertEqual(r.rows.cells[lineupID]?[0], [p1: "C", p2: "P"])
         XCTAssertEqual(r.conflicts, 1)
+    }
+
+    // MARK: - Two coaches in the same inning (two-phone test, 2026-12-29)
+
+    /// The bug: an inning merged as one item, so the phone that synced second
+    /// kept its own inning and the other coach's positions disappeared.
+    func testTwoCoachesFillingTheSameInningKeepsBoth() {
+        var l = baseRows(), s = baseRows()
+        l.cells[lineupID]?[2] = [p1: "SS"]
+        s.cells[lineupID]?[2] = [p2: "LF", p3: "CF"]
+        let r = TeamRowsMerge.merge(base: baseRows(), local: l, server: s)
+        XCTAssertEqual(r.rows.cells[lineupID]?[2], [p1: "SS", p2: "LF", p3: "CF"])
+        XCTAssertEqual(r.conflicts, 0)
+    }
+
+    func testClearingOnePositionKeepsTheOtherCoachsNewOne() {
+        var l = baseRows(), s = baseRows()
+        l.cells[lineupID]?[0] = [p2: "C"]                        // took Ava off the mound
+        s.cells[lineupID]?[0] = [p1: "P", p2: "C", p3: "LF"]     // put Cal in left
+        let r = TeamRowsMerge.merge(base: baseRows(), local: l, server: s)
+        XCTAssertEqual(r.rows.cells[lineupID]?[0], [p2: "C", p3: "LF"])
+        XCTAssertEqual(r.conflicts, 0)
+    }
+
+    func testTwoPlayersForOnePositionGoesToTheDevice() {
+        var l = baseRows(), s = baseRows()
+        l.cells[lineupID]?[2] = [p1: "SS"]
+        s.cells[lineupID]?[2] = [p2: "SS", p3: "Bench"]
+        let r = TeamRowsMerge.merge(base: baseRows(), local: l, server: s)
+        XCTAssertEqual(r.rows.cells[lineupID]?[2], [p1: "SS", p3: "Bench"], "never two shortstops")
+        XCTAssertEqual(r.conflicts, 1)
+    }
+
+    func testManyPlayersCanShareTheBench() {
+        var l = baseRows(), s = baseRows()
+        l.cells[lineupID]?[2] = [p1: "Bench"]
+        s.cells[lineupID]?[2] = [p2: "Bench"]
+        let r = TeamRowsMerge.merge(base: baseRows(), local: l, server: s)
+        XCTAssertEqual(r.rows.cells[lineupID]?[2], [p1: "Bench", p2: "Bench"])
+        XCTAssertEqual(r.conflicts, 0)
     }
 
     // MARK: - Shared teams: rows merge field by field (Merge 5 test, 2026-11-24)

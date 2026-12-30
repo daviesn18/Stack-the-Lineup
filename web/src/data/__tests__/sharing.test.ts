@@ -2,7 +2,7 @@
 // server refusals it shows. Mirrors iOS TeamAccessTests.
 
 import {
-  canChangeSettings, canEdit, coachDisplayName, failureOf, inviteToken, inviteUrl, isOwner, isShared, ownerDisplayName,
+  canChangeSettings, canEdit, coachDisplayName, failureOf, finalizerName, inviteToken, inviteUrl, isOwner, isShared, ownerDisplayName,
   resolveAccess, type MemberRow,
 } from '../sharing';
 
@@ -22,6 +22,7 @@ describe('resolveAccess', () => {
   test('the owner, from the fetched team', () => {
     const a = resolveAccess(owner, 'Sam', members, owner)!;
     expect(a.role).toBe('owner');
+    expect(finalizerName(a, 'Sam')).toBe('Sam');
     expect(isOwner(a) && canChangeSettings(a) && canEdit(a) && isShared(a)).toBe(true);
     expect(a.coaches.map((c) => c.userId)).toEqual([editor.toUpperCase(), viewer.toUpperCase()]);
   });
@@ -32,6 +33,7 @@ describe('resolveAccess', () => {
     expect(canEdit(a)).toBe(true);
     expect(canChangeSettings(a)).toBe(false);
     expect(a.myName).toBe('Jo');
+    expect(finalizerName(a, 'Sam')).toBe('Jo');   // not the head coach's name
   });
 
   test('a viewer changes nothing', () => {

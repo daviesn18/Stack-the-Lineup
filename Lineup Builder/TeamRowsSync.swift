@@ -11,8 +11,8 @@
 //    launch diffs again). Every write it implies is idempotent.
 //
 //  * `TeamRowsMerge` folds the server's current rows into the device's, against
-//    the same base, row by row (field by field for the team row, inning by
-//    inning for the grid). Whichever side changed a row since the base wins; if
+//    the same base, row by row (field by field for the team row, player by
+//    player for each inning of the grid). Whichever side changed a row since the base wins; if
 //    both did, the device wins, except that an edit always beats a delete, so a
 //    merge never silently loses data.
 //
@@ -37,9 +37,13 @@ nonisolated struct TeamChangeSet: Equatable, Sendable {
     var templates: [TemplateRecord] = []
     var locks: [TemplateLockRecord] = []
     var lineups: [LineupRecord] = []
-    /// lineup id → inning → its cells; an empty inning clears it. Sent through
-    /// save_innings, one call per lineup.
+    /// Lineups the server doesn't have: lineup id → inning → its cells; an
+    /// empty inning clears it. Sent through save_innings, one call per lineup.
     var innings: [UUID: [Int: TeamRows.Inning]] = [:]
+    /// Lineups it has: lineup id → inning → only the players who changed, nil
+    /// for one taken out. Sent through save_cells, so another coach's positions
+    /// in the same inning are never overwritten.
+    var cellChanges: [UUID: [Int: [UUID: String?]]] = [:]
     /// lineup id → new inning count, where the lineup got shorter and cells past
     /// the end have to go (save_innings refuses innings past the count).
     var trimmedLineups: [UUID: Int] = [:]
@@ -63,7 +67,8 @@ nonisolated struct TeamChangeSet: Equatable, Sendable {
     /// Rows this push writes or deletes, for the sync log and diagnostics.
     var rowCount: Int {
         (team == nil ? 0 : 1) + players.count + scheduledGames.count + templates.count + locks.count
-            + lineups.count + innings.values.reduce(0) { $0 + $1.count } + gameLogs.count + pitchCounts.count
+            + lineups.count + innings.values.reduce(0) { $0 + $1.count }
+            + cellChanges.values.reduce(0) { $0 + $1.count } + gameLogs.count + pitchCounts.count
             + deletedPlayers.count + deletedTemplates.count + deletedLineups.count + deletedGameLogs.count
             + deletedScheduledGames.count + deletedLocks.count + trimmedLineups.count
     }
@@ -104,7 +109,7 @@ nonisolated enum TeamRowsDiff {
         (c.lineups, c.deletedLineups) = split(b?.lineups ?? [:], working.lineups)
         (c.gameLogs, c.deletedGameLogs) = split(b?.gameLogs ?? [:], working.gameLogs)
 
-        // The grid, inning by inning.
+        // The grid: whole innings for a new lineup, single cells otherwise.
         for (id, lineup) in working.lineups {
             let newCells = working.cells[id] ?? [:]
             guard let old = b?.lineups[id] else {
@@ -115,11 +120,14 @@ nonisolated enum TeamRowsDiff {
                 continue
             }
             let oldCells = b?.cells[id] ?? [:]
-            var changed: [Int: TeamRows.Inning] = [:]
-            for i in 0..<lineup.inningCount where (oldCells[i] ?? [:]) != (newCells[i] ?? [:]) {
-                changed[i] = newCells[i] ?? [:]
+            var changed: [Int: [UUID: String?]] = [:]
+            for i in 0..<lineup.inningCount {
+                let (was, now) = (oldCells[i] ?? [:], newCells[i] ?? [:])
+                for p in Set(was.keys).union(now.keys) where was[p] != now[p] {
+                    changed[i, default: [:]].updateValue(now[p], forKey: p)
+                }
             }
-            if !changed.isEmpty { c.innings[id] = changed }
+            if !changed.isEmpty { c.cellChanges[id] = changed }
             if lineup.inningCount < old.inningCount,
                oldCells.keys.contains(where: { $0 >= lineup.inningCount }) {
                 c.trimmedLineups[id] = lineup.inningCount
@@ -197,7 +205,8 @@ nonisolated enum TeamRowsMerge {
         rows.gameLogs = mergeMap(base.gameLogs, local.gameLogs, server.gameLogs)
         rows.pitchCounts = mergeMap(base.pitchCounts, local.pitchCounts, server.pitchCounts)
 
-        // The grid merges per (lineup, inning).
+        // The grid merges per (lineup, inning, player), so two coaches filling
+        // different positions in the same inning both keep their work.
         struct CellKey: Hashable { let lineup: UUID; let inning: Int }
         func flat(_ cells: [UUID: [Int: TeamRows.Inning]]) -> [CellKey: TeamRows.Inning] {
             var out: [CellKey: TeamRows.Inning] = [:]
@@ -205,9 +214,10 @@ nonisolated enum TeamRowsMerge {
             return out
         }
         var cells: [UUID: [Int: TeamRows.Inning]] = [:]
-        for (k, v) in mergeMap(flat(base.cells), flat(local.cells), flat(server.cells))
-        where rows.lineups[k.lineup] != nil && !v.isEmpty {
-            cells[k.lineup, default: [:]][k.inning] = v
+        let (bc, lc, sc) = (flat(base.cells), flat(local.cells), flat(server.cells))
+        for k in Set(bc.keys).union(lc.keys).union(sc.keys) where rows.lineups[k.lineup] != nil {
+            let v = mergeInning(bc[k] ?? [:], lc[k] ?? [:], sc[k] ?? [:], conflicts: &conflicts)
+            if !v.isEmpty { cells[k.lineup, default: [:]][k.inning] = v }
         }
         rows.cells = cells
 
@@ -227,6 +237,34 @@ nonisolated enum TeamRowsMerge {
         }
 
         return Result(rows: rows, conflicts: conflicts)
+    }
+
+    /// Merges one inning player by player. A player both sides moved differently
+    /// goes where the device put them. If that leaves two players at one
+    /// fielding position, the device's keeps it and the other is left open.
+    /// Counts at most one conflict for the inning.
+    private static func mergeInning(_ b: TeamRows.Inning, _ l: TeamRows.Inning, _ s: TeamRows.Inning,
+                                    conflicts: inout Int) -> TeamRows.Inning {
+        if l == b { return s }
+        if s == b || s == l { return l }
+        var clashed = false
+        var out: TeamRows.Inning = [:]
+        for p in Set(b.keys).union(l.keys).union(s.keys) {
+            let (bv, lv, sv) = (b[p], l[p], s[p])
+            if lv == bv { out[p] = sv }
+            else if sv == bv || sv == lv { out[p] = lv }
+            else { clashed = true; out[p] = lv ?? sv }   // an edit beats a removal
+        }
+        // Each side alone never doubles a position up, so of two holders
+        // exactly one is where the device has them.
+        let holders = Dictionary(grouping: out.keys) { out[$0] ?? "" }
+        for (position, players) in holders
+        where players.count > 1 && FieldPosition(rawValue: position)?.isNonFielding == false {
+            clashed = true
+            for p in players where l[p] != position { out[p] = nil }
+        }
+        if clashed { conflicts += 1 }
+        return out
     }
 
     /// Merges one row field by field (as the team row is): a field only one

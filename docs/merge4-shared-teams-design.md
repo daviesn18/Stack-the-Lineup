@@ -88,6 +88,8 @@ The token is 64 hex characters (two random UUIDs, about 244 bits), generated on 
 
 ## Finalize
 
+> **Changed 2026-12-29:** Nick dropped decision 4 after the two-phone test. Anyone who can edit finalizes, so an assistant can run the game when the head coach is away. See `20261230000000_editors_finalize_and_save_cells.sql`. The paragraph below is the original decision.
+
 **Only the owner finalizes (decision 4).** The copy already promises it; now it's enforced on both platforms. Only the owner sees Finalize, and editors see "Waiting for Sam to finalize". On the server, a trigger on `lineups` refuses setting `status = 'finalized'` (or `last_finalized_*`) from anyone but the owner. An editor's edit to a finalized lineup still reverts it to draft, as today. CloudKit teams keep today's behavior; this applies to account teams only.
 
 ## iOS

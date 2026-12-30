@@ -39,7 +39,10 @@ export const isOwner = (a: TeamAccess) => a.role === 'owner';
 export const isShared = (a: TeamAccess) => a.coaches.length > 0;
 /** Team settings (name, color, rules, game length) are the owner's (decision 1). */
 export const canChangeSettings = (a: TeamAccess) => a.role === 'owner';
+/** Roster, positions and lineups, finalizing included. */
 export const canEdit = (a: TeamAccess) => a.role !== 'viewer';
+/** The name to put on a lineup this coach finalizes. Theirs, not the head coach's. */
+export const finalizerName = (a: TeamAccess, teamCoachName: string) => (isOwner(a) ? teamCoachName : a.myName || 'Coach');
 export const ownerDisplayName = (a: TeamAccess) => a.ownerName.trim() || 'the head coach';
 export const coachDisplayName = (c: TeamCoach) => c.name.trim() || 'Coach';
 
@@ -47,8 +50,8 @@ export const coachDisplayName = (c: TeamCoach) => c.name.trim() || 'Coach';
 export const ROLE_TEXT: Record<Exclude<TeamRole, 'owner'>, { title: string; explanation: string; participant: string }> = {
   editor: {
     title: 'Can edit',
-    explanation: 'They can add players and build positions. Finalizing the lineup stays with you.',
-    participant: 'You can add players and build positions. The head coach finalizes the lineup.',
+    explanation: 'They can add players, build positions and finalize the lineup.',
+    participant: 'You can add players, build positions and finalize the lineup.',
   },
   viewer: {
     title: 'View only',

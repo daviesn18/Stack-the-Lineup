@@ -2451,14 +2451,14 @@ class LineupStore: ObservableObject {
     /// Marks the active lineup as finalized. Soft status only — editing remains possible
     /// and will automatically revert back to draft.
     func finalizeLineup() {
-        // Only the head coach finalizes a shared account team (Merge 4); the
-        // server refuses it too. The buttons are hidden, this is the backstop.
-        guard finalizeWaitingOn == nil else { return }
+        // Anyone who can edit the team finalizes; the server refuses a viewer
+        // too. The buttons are hidden, this is the backstop.
+        guard access(for: activeTeam.id)?.canEdit ?? true else { return }
         activeTeam.lineup.status = .finalized
         // The banner asks the coach to review and finalize; finalizing is them
         // doing it, so it has nothing left to say.
         copiedFromGameOpponent = nil
-        let name = activeTeam.coachName.trimmingCharacters(in: .whitespaces)
+        let name = finalizerName
         activeTeam.lineup.lastFinalizedBy = name.isEmpty ? nil : name
         activeTeam.lineup.lastFinalizedAt = Date()
         save()
