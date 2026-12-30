@@ -12,7 +12,7 @@ import Svg, { Path } from 'react-native-svg';
 import { openPositions } from '@/core/fairPlay';
 import { clearInning, clearPositions, finalize, reopen } from '@/core/lineupOps';
 import { isInfield, POSITION_NAMES, type FieldPosition, type Player } from '@/core/model';
-import { isOwner, ownerDisplayName } from '@/data/sharing';
+import { finalizerName } from '@/data/sharing';
 import { Notice, usePalette } from '@/ui/kit';
 import { Text } from '@/ui/text';
 import { plural } from '@/workbench/gameStatus';
@@ -133,8 +133,7 @@ function StatusStrip({ editable }: { editable: boolean }) {
       <Text numberOfLines={1} style={{ flex: 1, color: done ? C.green : c.muted, fontSize: 14, fontWeight: '600' }}>{done ? `Finalized${by ? ` by ${by}` : ''}` : 'Draft'}</Text>
       {!editable ? <><Lock size={13} color={c.muted} /><Text style={{ color: c.muted, fontSize: 14, fontWeight: '600' }}>View only</Text></>
         : done ? link('Reopen', () => w.edit(reopen, 'Lineup reopened'))
-        : isOwner(w.access) ? link('Finalize lineup →', () => w.edit((l) => finalize(l, w.team.coachName), 'Lineup finalized'))
-        : <Text numberOfLines={1} style={{ flexShrink: 1, color: c.muted, fontSize: 13 }}>Waiting for {ownerDisplayName(w.access)} to finalize</Text>}
+        : link('Finalize lineup →', () => w.edit((l) => finalize(l, finalizerName(w.access, w.team.coachName)), 'Lineup finalized'))}
     </View>
   );
 }

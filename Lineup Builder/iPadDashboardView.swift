@@ -98,13 +98,7 @@ struct iPadDashboardView: View {
         // Toast overlay — anchored to the bottom of the full dashboard
         .safeAreaInset(edge: .bottom) {
             if let toast = scheduleImportToast {
-                Text(toast)
-                    .font(.subheadline.bold())
-                    .foregroundColor(.white)
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 10)
-                    .background(Capsule().fill(Color(.label)))
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                GameLogToast(text: toast)
                     .animation(.spring(duration: 0.35), value: scheduleImportToast)
                     .padding(.bottom, 8)
             }
@@ -1226,7 +1220,6 @@ struct DetailPaneView: View {
                         LineupStatusStrip(
                             status: store.lineup.status,
                             isReadOnly: isReadOnly,
-                            waitingOn: store.finalizeWaitingOn,
                             onFinalize: { store.finalizeLineup() },
                             onReopen: { store.reopenLineup() }
                         )

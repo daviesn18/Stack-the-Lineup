@@ -423,8 +423,8 @@ struct GameLogDetailView: View {
 }
 
 // MARK: - Game Log Toast
-// Matches the schedule-import toast in LineupView. Shared by GameLogDetailView
-// and the History list's swipe action so both confirm the same way.
+// Every short note at the bottom of the screen: History, schedule imports, and
+// account sync ("You no longer have access to…").
 
 struct GameLogToast: View {
     let text: String
@@ -432,7 +432,8 @@ struct GameLogToast: View {
     var body: some View {
         Text(text)
             .font(.subheadline.bold())
-            .foregroundColor(.white)
+            // The capsule is white in dark mode, so the text has to flip too.
+            .foregroundColor(Color(.systemBackground))
             .padding(.horizontal, 16)
             .padding(.vertical, 10)
             .background(Capsule().fill(Color(.label)))

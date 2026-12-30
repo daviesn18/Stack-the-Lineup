@@ -377,7 +377,7 @@ describe("the owner's Pro lapses (decision 3)", () => {
   });
 });
 
-describe('only the owner finalizes (decision 4)', () => {
+describe('anyone who can edit finalizes', () => {
   const finalize = (u, lineup) => asUser(db, u, (d) =>
     d.query(`update public.lineups set status = 'finalized', last_finalized_by = 'X', last_finalized_at = now() where id = $1`, [lineup]));
   const upsertFinalized = (u, team, lineup, by) => asUser(db, u, (d) => d.query(
@@ -389,12 +389,20 @@ describe('only the owner finalizes (decision 4)', () => {
   const state = async (lineup) => (await db.query(
     'select status, last_finalized_by from public.lineups where id = $1', [lineup])).rows[0];
 
-  test("an editor can't finalize, by update or by upsert", async () => {
+  test('an editor finalizes, by update or by upsert, under their own name', async () => {
     const s = await sharedTeam();
-    await assert.rejects(finalize(s.editor, s.lineup), /Only the head coach can finalize/);
-    await assert.rejects(upsertFinalized(s.editor, s.team, s.lineup, 'Jo'), /Only the head coach can finalize/);
-    await assert.rejects(upsertFinalized(s.editor, s.team, uuid(), 'Jo'), /Only the head coach can finalize/, 'nor create a finalized lineup');
+    await finalize(s.editor, s.lineup);
+    assert.deepEqual(await state(s.lineup), { status: 'finalized', last_finalized_by: 'X' });
+    const t = await sharedTeam();
+    await upsertFinalized(t.editor, t.team, t.lineup, ' ');
+    assert.deepEqual(await state(t.lineup), { status: 'finalized', last_finalized_by: 'Jo Park' }, 'no name sent: the one they joined with');
+  });
+
+  test("a viewer can't", async () => {
+    const s = await sharedTeam();
+    await finalize(s.viewer, s.lineup);   // row-level security: updates nothing
     assert.equal((await state(s.lineup)).status, 'draft');
+    await assert.rejects(upsertFinalized(s.viewer, s.team, uuid(), 'Lee'), DENIED);
   });
 
   test('the owner finalizes; an editor re-sending it unchanged is fine and keeps the owner as finalizer', async () => {
@@ -410,6 +418,48 @@ describe('only the owner finalizes (decision 4)', () => {
     await asUser(db, s.owner, (d) => d.query(`update public.lineups set status = 'finalized' where id = $1`, [s.lineup]));
     await asUser(db, s.editor, (d) => d.query(`update public.lineups set status = 'draft', opponent = 'Lions' where id = $1`, [s.lineup]));
     assert.equal((await state(s.lineup)).status, 'draft');
+  });
+});
+
+describe('save_cells: two coaches in the same inning', () => {
+  const save = (u, lineup, changes) => asUser(db, u, (d) => d.query('select public.save_cells($1, $2)', [lineup, changes]));
+  const cells = async (lineup, inning = 0) => Object.fromEntries((await db.query(
+    'select player_id, position from public.lineup_cells where lineup_id = $1 and inning = $2', [lineup, inning])).rows.map((r) => [r.player_id, r.position]));
+  async function threePlayers() {
+    const s = await sharedTeam();
+    const [b, c] = [uuid(), uuid()];
+    for (const p of [b, c]) await db.query(`insert into public.players (id, team_id, first_name) values ($1, $2, 'P')`, [p, s.team]);
+    return { ...s, a: s.player, b, c };
+  }
+
+  test('neither erases the other, though neither saw the other first', async () => {
+    const s = await threePlayers();
+    await save(s.editor, s.lineup, { 0: { [s.b]: 'LF', [s.c]: 'CF' } });
+    await save(s.owner, s.lineup, { 0: { [s.a]: 'SS' } });
+    assert.deepEqual(await cells(s.lineup), { [s.a]: 'SS', [s.b]: 'LF', [s.c]: 'CF' });
+  });
+
+  test('a swap, a removal, a shared bench, and taking a held position', async () => {
+    const s = await threePlayers();
+    await save(s.owner, s.lineup, { 0: { [s.a]: 'P', [s.b]: 'C', [s.c]: 'Bench' } });
+    await save(s.owner, s.lineup, { 0: { [s.a]: 'C', [s.b]: 'P' } });
+    assert.deepEqual(await cells(s.lineup), { [s.a]: 'C', [s.b]: 'P', [s.c]: 'Bench' });
+    await save(s.editor, s.lineup, { 0: { [s.c]: 'P' } });
+    assert.deepEqual(await cells(s.lineup), { [s.a]: 'C', [s.c]: 'P' }, 'the last coach to save has the position');
+    await save(s.editor, s.lineup, { 0: { [s.a]: null, [s.b]: 'Bench' } });
+    assert.deepEqual(await cells(s.lineup), { [s.b]: 'Bench', [s.c]: 'P' });
+    await save(s.editor, s.lineup, { 0: { [s.c]: 'Bench' } });
+    assert.deepEqual(await cells(s.lineup), { [s.b]: 'Bench', [s.c]: 'Bench' });
+  });
+
+  test('returns a finalized lineup to draft; refuses viewers, bad innings and anon', async () => {
+    const s = await threePlayers();
+    await asUser(db, s.owner, (d) => d.query(`update public.lineups set status = 'finalized' where id = $1`, [s.lineup]));
+    await save(s.editor, s.lineup, { 0: { [s.b]: 'P' } });
+    assert.equal((await db.query('select status from public.lineups where id = $1', [s.lineup])).rows[0].status, 'draft');
+    await assert.rejects(save(s.viewer, s.lineup, { 0: { [s.b]: 'C' } }), /Lineup not found/);
+    await assert.rejects(save(s.owner, s.lineup, { 9: {} }), /outside this lineup/);
+    await asAnon(db, (d) => assert.rejects(d.query(`select public.save_cells($1, '{}')`, [s.lineup]), /permission denied for function/));
   });
 });
 

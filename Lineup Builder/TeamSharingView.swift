@@ -251,7 +251,7 @@ struct TeamSharingView: View {
                     .foregroundStyle(.tint)
                 Text("No assistant coaches yet")
                     .font(.headline)
-                Text("Invite a coach to help build positions before the game. You stay in control of the final lineup.")
+                Text("Invite a coach to help build positions and finalize the lineup before the game.")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)

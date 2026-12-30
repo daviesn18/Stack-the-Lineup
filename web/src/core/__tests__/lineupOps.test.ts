@@ -1,6 +1,6 @@
 import { runAutoFill, incompleteMessage } from '../autofillCoordinator';
 import {
-  assign, benchUnplaced, changedInnings, clearInning, clearPositions, displayPlayers, finalize, moveBatter, removeAllPlayers, removePlayer, reopen, shortName,
+  assign, benchUnplaced, changedCells, changedInnings, clearInning, clearPositions, displayPlayers, finalize, moveBatter, removeAllPlayers, removePlayer, reopen, shortName,
   toggleAbsent, unassign,
 } from '../lineupOps';
 import { defaultFairPlayConfig, emptyLineup, type Lineup, type Player } from '../model';
@@ -52,6 +52,8 @@ describe('lineup edits behave like the iOS app', () => {
     expect(moveBatter(base(), 'ID5', 0).battingOrder.slice(0, 2)).toEqual(['ID5', 'ID1']);
     const filled = assign(assign(base(), 'ID1', [0], 'P'), 'ID2', [3], 'C');
     expect(changedInnings(base(), filled)).toEqual([0, 3]);
+    // Only who moved: ID2 is untouched in inning 4, ID1 gives up the mound in inning 1.
+    expect(changedCells(filled, assign(filled, 'ID3', [0], 'P'))).toEqual({ 0: { ID1: null, ID3: 'P' } });
     expect(clearPositions(filled).innings.every((i) => Object.keys(i.assignments).length === 0)).toBe(true);
     const gone = removePlayer(filled, 'ID1');
     expect(gone.battingOrder).not.toContain('ID1');

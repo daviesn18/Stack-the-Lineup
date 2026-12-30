@@ -11,7 +11,7 @@ import { AppState, Platform } from 'react-native';
 import { readCalendarFile } from '../core/calendarFile';
 import { activeFieldPositions } from '../core/fairPlay';
 import {
-  addToBattingOrder, benchUnplaced, changedInnings, completeBattingOrder, dropPositions, removeAllPlayers, removePlayer, resizeInnings,
+  addToBattingOrder, benchUnplaced, changedCells, completeBattingOrder, dropPositions, removeAllPlayers, removePlayer, resizeInnings,
 } from '../core/lineupOps';
 import {
   defaultFairPlayConfig, defaultPitchingConfig, effectiveGameDate, type FairPlayConfig, type FieldPosition, type GameLog, type Lineup,
@@ -28,7 +28,7 @@ import { copiedTeams, readTeam, writeTeam } from './phoneCopy';
 import { RequestError } from './requestError';
 import { readOpenLineup, rememberOpenLineup } from './openLineup';
 import { refreshInLine, sameData } from './refresh';
-import { canChangeSettings, canEdit, isOwner, ownerDisplayName, resolveAccess, type MemberRow, type TeamAccess } from './sharing';
+import { canChangeSettings, canEdit, ownerDisplayName, resolveAccess, type MemberRow, type TeamAccess } from './sharing';
 import { supabase } from './supabase';
 import { upperId } from './teams';
 
@@ -248,11 +248,8 @@ export async function loadTeam(teamId: string): Promise<TeamData> {
 // MARK: - Persistence of a lineup change
 
 async function saveLineup(before: Lineup & { id: string }, after: Lineup & { id: string }) {
-  const innings = changedInnings(before, after);
-  if (innings.length) {
-    const body = Object.fromEntries(innings.map((i) => [String(i), after.innings[i].assignments]));
-    await must(supabase.rpc('save_innings', { p_lineup_id: after.id, p_innings: body }));
-  }
+  const cells = changedCells(before, after);
+  if (Object.keys(cells).length) await must(supabase.rpc('save_cells', { p_lineup_id: after.id, p_changes: cells }));
   const fields: Row = {};
   const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
   if (!same(before.battingOrder, after.battingOrder)) fields.batting_order = after.battingOrder;
@@ -502,19 +499,18 @@ export function TeamProvider({ teamId, demo, children }: { teamId: string; demo?
    * Merge 4: refuses a change this coach's role doesn't allow, with a note
    * saying why, before it reaches the screen. The server refuses it too.
    */
-  const blocked = useCallback((now: TeamData, need: 'lineup' | 'edit' | 'settings' | 'finalize') => {
+  const blocked = useCallback((now: TeamData, need: 'lineup' | 'edit' | 'settings') => {
     const a = now.access;
-    const ok = need === 'edit' || need === 'lineup' ? canEdit(a) : need === 'settings' ? canChangeSettings(a) : isOwner(a);
+    const ok = need === 'settings' ? canChangeSettings(a) : canEdit(a);
     if (ok) {
       // Only lineup changes can wait on the phone.
-      if (need === 'lineup' || need === 'finalize' || !phone.current?.isBehind) return false;
+      if (need === 'lineup' || !phone.current?.isBehind) return false;
       setNotice("You're offline, or still catching up. Lineup changes are kept on this phone, but this one needs a connection.");
       return true;
     }
     const owner = ownerDisplayName(a);
-    setNotice(need === 'edit' || need === 'lineup' ? `You can view this team. Only ${owner} and coaches who can make changes can edit it.`
-      : need === 'settings' ? `Only ${owner} can change team settings.`
-        : `Only ${owner} can finalize the lineup.`);
+    setNotice(need === 'settings' ? `Only ${owner} can change team settings.`
+      : `You can view this team. Only ${owner} and coaches who can make changes can edit it.`);
     return true;
   }, []);
 
@@ -523,7 +519,6 @@ export function TeamProvider({ teamId, demo, children }: { teamId: string; demo?
     if (!now || blocked(now, 'lineup')) return;
     // Sitters in a full inning are stored as Bench, so BN and fair play count them.
     const next = { ...benchUnplaced(edit(now.lineup), now.players, now.team.fairPlayConfig), id: now.lineup.id };
-    if (now.lineup.status !== 'finalized' && next.status === 'finalized' && blocked(now, 'finalize')) return;
     set({ ...now, lineup: next });
     if (now.lineup.status !== 'finalized' && next.status === 'finalized') {
       // assignDrag / assignPicker / assignMenu / assignKey are web only: how positions were set for this game.

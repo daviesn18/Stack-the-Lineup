@@ -173,16 +173,33 @@ final class TeamAccessStoreTests: XCTestCase {
         return (store, id)
     }
 
-    func testOnlyTheOwnerFinalizes() {
-        let (editorStore, _) = storeWithAccountTeam(role: .editor)
-        XCTAssertEqual(editorStore.finalizeWaitingOn, "Sam")
+    func testAnyoneWhoCanEditFinalizesUnderTheirOwnName() {
+        let (editorStore, editorTeam) = storeWithAccountTeam(role: .editor)
+        editorStore.setCoachName("Sam", teamID: editorTeam)   // the team row's name is the head coach's
         editorStore.finalizeLineup()
-        XCTAssertEqual(editorStore.lineup.status, .draft, "the store refuses it too, not just the button")
+        XCTAssertEqual(editorStore.lineup.status, .finalized, "an assistant runs the game when the head coach is away")
+        XCTAssertEqual(editorStore.lineup.lastFinalizedBy, "Jo")
 
-        let (ownerStore, _) = storeWithAccountTeam(role: .owner)
-        XCTAssertNil(ownerStore.finalizeWaitingOn)
+        let (ownerStore, ownerTeam) = storeWithAccountTeam(role: .owner)
+        ownerStore.setCoachName("Sam", teamID: ownerTeam)
         ownerStore.finalizeLineup()
         XCTAssertEqual(ownerStore.lineup.status, .finalized)
+        XCTAssertEqual(ownerStore.lineup.lastFinalizedBy, "Sam")
+    }
+
+    func testAViewerCannotFinalize() {
+        let (store, _) = storeWithAccountTeam(role: .viewer)
+        store.finalizeLineup()
+        XCTAssertEqual(store.lineup.status, .draft, "the store refuses it too, not just the button")
+    }
+
+    func testAccessSavedByAnOlderBuildStillLoads() throws {
+        let access = TeamAccess(role: .editor, ownerID: UUID(), ownerName: "Sam", coaches: [], myName: "Jo")
+        var old = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(access)) as? [String: Any])
+        old["myName"] = nil
+        let decoded = try JSONDecoder().decode(TeamAccess.self, from: JSONSerialization.data(withJSONObject: old))
+        XCTAssertEqual(decoded.role, .editor)
+        XCTAssertNil(decoded.myName)
     }
 
     func testOnlyTheOwnerChangesTeamSettings() {
@@ -199,6 +216,7 @@ final class TeamAccessStoreTests: XCTestCase {
         store.teamAccess = [id: TeamAccess(role: .viewer, ownerID: UUID(), ownerName: "Sam", coaches: [])]
         XCTAssertNil(store.access(for: id))
         XCTAssertTrue(store.canChangeTeamSettings(id))
-        XCTAssertNil(store.finalizeWaitingOn)
+        store.finalizeLineup()
+        XCTAssertEqual(store.lineup.status, .finalized)
     }
 }

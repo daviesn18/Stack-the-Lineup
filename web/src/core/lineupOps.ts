@@ -154,6 +154,23 @@ export function changedInnings(before: Lineup, after: Lineup): number[] {
   return out;
 }
 
+/**
+ * What changed, inning by inning and player by player, as save_cells takes it:
+ * null for a player taken out. Only these are sent, so another coach's
+ * positions in the same inning are never overwritten.
+ */
+export function changedCells(before: Lineup, after: Lineup): Record<string, Record<string, FieldPosition | null>> {
+  const out: Record<string, Record<string, FieldPosition | null>> = {};
+  for (const i of changedInnings(before, after)) {
+    const a = before.innings[i]?.assignments ?? {};
+    const b = after.innings[i].assignments;
+    const inning: Record<string, FieldPosition | null> = {};
+    for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) if (a[k] !== b[k]) inning[k] = b[k] ?? null;
+    out[String(i)] = inning;
+  }
+  return out;
+}
+
 /** "Jake R." — iOS Player.shortName. */
 export function shortName(p: Pick<Player, 'firstName' | 'lastName'>): string {
   const initial = p.lastName.charAt(0);

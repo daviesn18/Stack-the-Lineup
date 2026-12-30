@@ -6,8 +6,8 @@
 //
 //  The server decides access (can_read_team / can_edit_team, 20261124000000_
 //  shared_teams). The app only mirrors it so it can show the right controls:
-//  a viewer's team is read-only, only the owner changes team settings or
-//  finalizes, and the sharing screen lists the coaches. Pure, so it's
+//  a viewer's team is read-only, only the owner changes team settings, and the
+//  sharing screen lists the coaches. Pure, so it's
 //  unit-tested; the sync fills it in on every pass.
 //
 
@@ -40,17 +40,26 @@ nonisolated struct TeamAccess: Codable, Hashable, Sendable {
     var ownerName: String
     /// Everyone who joined (never the owner), oldest first.
     var coaches: [TeamCoach]
+    /// The name this coach joined with. Nil for the owner, whose name is the
+    /// team's coach name, and in access saved before 4.0 (53).
+    var myName: String? = nil
 
     var isOwner: Bool { role == .owner }
     var isShared: Bool { !coaches.isEmpty }
     /// Team settings (name, color, rules, inning count, schedule) are the owner's (decision 1).
     var canChangeSettings: Bool { isOwner }
-    /// Roster, positions and lineups.
+    /// Roster, positions and lineups, finalizing included: an assistant can
+    /// run the game when the head coach is away.
     var canEdit: Bool { role != .viewer }
 
     var ownerDisplayName: String {
         let n = ownerName.trimmingCharacters(in: .whitespacesAndNewlines)
         return n.isEmpty ? "the head coach" : n
+    }
+
+    /// A team this coach just put on the server: theirs, with nobody else on it.
+    static func newTeam(ownerID: UUID, ownerName: String) -> TeamAccess {
+        TeamAccess(role: .owner, ownerID: ownerID, ownerName: ownerName, coaches: [])
     }
 
     /// This coach's access from the server's rows. Nil when they're neither the
@@ -59,15 +68,11 @@ nonisolated struct TeamAccess: Codable, Hashable, Sendable {
         let sorted = coaches.sorted {
             ($0.joinedAt ?? .distantPast, $0.userID.uuidString) < ($1.joinedAt ?? .distantPast, $1.userID.uuidString)
         }
-        let role: TeamRole
         if ownerID == me {
-            role = .owner
-        } else if let mine = coaches.first(where: { $0.userID == me }) {
-            role = mine.role
-        } else {
-            return nil
+            return TeamAccess(role: .owner, ownerID: ownerID, ownerName: ownerName, coaches: sorted)
         }
-        return TeamAccess(role: role, ownerID: ownerID, ownerName: ownerName, coaches: sorted)
+        guard let mine = coaches.first(where: { $0.userID == me }) else { return nil }
+        return TeamAccess(role: mine.role, ownerID: ownerID, ownerName: ownerName, coaches: sorted, myName: mine.displayName)
     }
 }
 
