@@ -990,6 +990,8 @@ struct TeamFormView: View {
     @State private var showingSharedTeamsPaywall = false
     @State private var showingMoveConfirmation = false
     @State private var moveOutcome: MoveOutcome?
+    @State private var savingName = false
+    @State private var nameError: String?
 
     /// What the coach is told when a move to the account ends.
     private struct MoveOutcome: Identifiable {
@@ -1055,7 +1057,7 @@ struct TeamFormView: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section("Team Info") {
+                Section {
                     HStack {
                         Text("Team Name")
                         Spacer()
@@ -1063,23 +1065,32 @@ struct TeamFormView: View {
                             .multilineTextAlignment(.trailing)
                             .autocorrectionDisabled()
                     }
+                    .disabled(settingsLockedTo != nil)
 
                     ColorPicker("Team Color", selection: $teamColor, supportsOpacity: false)
+                        .disabled(settingsLockedTo != nil)
 
                     // Coach Name — used to attribute lineup finalization in shared teams.
                     // Pre-filled from the device name on first launch; editable here.
-                    // On a team someone else owns it's theirs, so it isn't shown.
-                    if isEditing && settingsLockedTo == nil {
+                    // On a joined account team it's the name this coach goes by
+                    // there, and the one thing here they can change.
+                    if isEditing {
                         HStack {
                             Text("Your Name")
                             Spacer()
                             TextField("Coach name", text: $coachName)
                                 .multilineTextAlignment(.trailing)
+                                .textInputAutocapitalization(.words)
                                 .autocorrectionDisabled()
                         }
                     }
+                } header: {
+                    Text("Team Info")
+                } footer: {
+                    if isJoinedAccountTeam {
+                        Text("The other coaches see your name on the team and on lineups you finalize.")
+                    }
                 }
-                .disabled(settingsLockedTo != nil)
 
                 Section {
                     Picker("Game Length", selection: $gameInningCount) {
@@ -1307,8 +1318,12 @@ struct TeamFormView: View {
                     Button("Cancel") { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") { save() }
-                        .disabled(teamName.trimmingCharacters(in: .whitespaces).isEmpty)
+                    if savingName {
+                        ProgressView()
+                    } else {
+                        Button("Save") { save() }
+                            .disabled(teamName.trimmingCharacters(in: .whitespaces).isEmpty)
+                    }
                 }
             }
             .confirmationDialog("Shorten game?", isPresented: $showingShortenConfirmation, titleVisibility: .visible) {
@@ -1348,6 +1363,11 @@ struct TeamFormView: View {
             } message: {
                 Text(teamImportError ?? "")
             }
+            .alert("Couldn't Save Your Name", isPresented: .constant(nameError != nil)) {
+                Button("OK") { nameError = nil }
+            } message: {
+                Text(nameError ?? "")
+            }
             .fullScreenCover(isPresented: $showingSharedTeamsPaywall) {
                 ProGate(source: "shared_teams", navTitle: "Shared Teams")
                     .environmentObject(purchaseManager)
@@ -1358,7 +1378,8 @@ struct TeamFormView: View {
                     teamName = team.name
                     teamColor = team.color
                     gameInningCount = team.gameInningCount
-                    coachName = team.coachName
+                    // A joined team's coachName is the head coach's.
+                    coachName = isJoinedAccountTeam ? (store.access(for: id)?.myName ?? "") : team.coachName
                 }
             }
             .task {
@@ -1374,6 +1395,10 @@ struct TeamFormView: View {
     }
 
     private func save() {
+        if isJoinedAccountTeam, case .edit(let id) = mode {
+            saveMyName(teamID: id)
+            return
+        }
         if isEditing,
            case .edit(let id) = mode,
            let team = store.teams.first(where: { $0.id == id }),
@@ -1385,6 +1410,27 @@ struct TeamFormView: View {
             return
         }
         commitSave()
+    }
+
+    /// On a joined team the rest is the head coach's, so Save sends only this
+    /// coach's name. The sheet stays open if it can't be saved.
+    private func saveMyName(teamID: UUID) {
+        guard let name = AccountSharing.nameToSave(coachName, current: store.access(for: teamID)?.myName) else {
+            dismiss()
+            return
+        }
+        savingName = true
+        Task {
+            do {
+                try await AccountSharing.setMyName(team: teamID, name: name)
+                Analytics.signal("sharing.account.nameChanged")
+                await store.syncAccountAndWait()
+                dismiss()
+            } catch {
+                nameError = error.localizedDescription
+            }
+            savingName = false
+        }
     }
 
     private func commitSave() {
