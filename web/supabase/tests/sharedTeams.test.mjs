@@ -225,6 +225,33 @@ describe('the invite link', () => {
     assert.equal((await db.query('select name from public.team_members where user_id = $1', [coach])).rows[0].name, 'Pat Kim');
   });
 
+  test('a coach changes their own name, and nothing else', async () => {
+    const s = await sharedTeam();
+    const members = async () => (await db.query(
+      'select user_id, role, name from public.team_members where team_id = $1 order by name', [s.team])).rows;
+    const setName = (user, name, team = s.team) =>
+      asUser(db, user, (d) => d.query('select public.set_my_coach_name($1, $2)', [team, name]));
+
+    await setName(s.editor, '  Jo Parker ');
+    await setName(s.viewer, 'Lee C');
+    const expected = [
+      { user_id: s.editor, role: 'editor', name: 'Jo Parker' },
+      { user_id: s.viewer, role: 'viewer', name: 'Lee C' },
+    ];
+    assert.deepEqual(await members(), expected);
+
+    for (const bad of ['', '   ', null, 'x'.repeat(61)]) {
+      await assert.rejects(setName(s.editor, bad), /1 to 60 characters/);
+    }
+    // Not on the team: a stranger, the owner (theirs is coach_name), and the wrong team.
+    await assert.rejects(setName(await createUser(db), 'Eve'), /Not a coach/);
+    await assert.rejects(setName(s.owner, 'Sam'), /Not a coach/);
+    await assert.rejects(setName(s.editor, 'Jo', (await makeTeam()).team), /Not a coach/);
+    await assert.rejects(asUser(db, s.editor, (d) =>
+      d.query(`update public.team_members set name = 'X' where team_id = $1`, [s.team])), DENIED);
+    assert.deepEqual(await members(), expected);
+  });
+
   test('the owner opening their own link changes nothing', async () => {
     const t = await makeTeam();
     assert.equal(await join(t.owner, await invite(t.owner, t.team)), t.team);
@@ -484,6 +511,7 @@ describe('anon and direct calls', () => {
     ['team_invite_preview', "'x'", []],
     ['accept_team_invite', "'x'", []],
     ['leave_team', '$1::uuid', [uuid()]],
+    ['set_my_coach_name', '$1::uuid, $2::text', [uuid(), 'Jo']],
   ];
   const internal = [
     ['user_has_pro', '$1::uuid', [uuid()]],

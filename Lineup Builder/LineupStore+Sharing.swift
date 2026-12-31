@@ -57,6 +57,7 @@ nonisolated enum AccountSharing {
     private struct MemberParams: Encodable { let p_team: UUID; let p_user: UUID }
     private struct TokenParam: Encodable { let p_token: String }
     private struct AcceptParams: Encodable { let p_token: String; let p_name: String }
+    private struct NameParams: Encodable { let p_team: UUID; let p_name: String }
 
     /// Makes the team's link (replacing any live one) and returns it.
     static func createInvite(team: UUID, role: TeamRole) async throws -> LiveLink {
@@ -93,6 +94,37 @@ nonisolated enum AccountSharing {
         _ = try await call { try await supabase.rpc("stop_sharing", params: TeamParam(p_team: team)).execute() }
     }
 
+    /// Changes this coach's own name on a team they joined. Every coach sees
+    /// it, and it goes on the lineups they finalize.
+    static func setMyName(team: UUID, name: String) async throws {
+        _ = try await call {
+            try await supabase.rpc("set_my_coach_name", params: NameParams(p_team: team, p_name: name)).execute()
+        }
+    }
+
+    /// The server's limit (set_my_coach_name).
+    static let maxNameLength = 60
+
+    /// What the name field sends, or nil when there's nothing worth sending:
+    /// empty, or the name they already have.
+    static func nameToSave(_ entered: String, current: String?) -> String? {
+        let name = String(entered.trimmingCharacters(in: .whitespacesAndNewlines).prefix(maxNameLength))
+            .trimmingCharacters(in: .whitespaces)
+        return name.isEmpty || name == (current ?? "") ? nil : name
+    }
+
+    /// The first real name among `candidates`, or nil when the coach has to be
+    /// asked. Teams start out named after the device they were made on, which
+    /// may not be this one, so "iPhone" is skipped on an iPad too.
+    static func joinName(from candidates: [String], deviceName: String) -> String? {
+        candidates.lazy
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .first { name in
+                !["iPhone", "iPad"].contains(name)
+                    && !LineupStore.isPlaceholderCoachName(name, deviceName: deviceName)
+            }
+    }
+
     /// Nil for a link that's unknown, revoked, or for a deleted team.
     static func preview(token: String) async throws -> InvitePreview? {
         try await call {
@@ -119,6 +151,7 @@ nonisolated enum AccountSharing {
             switch e.hint {
             case "pro_required":  throw Failure.proRequired
             case "rate_limited":  throw Failure.rateLimited
+            case "not_a_coach":   throw Failure.other("You're no longer a coach on this team.")
             default: break
             }
             if e.code == "42501" { throw Failure.notOwner }

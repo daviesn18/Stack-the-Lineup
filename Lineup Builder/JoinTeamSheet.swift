@@ -39,6 +39,9 @@ struct JoinTeamSheet: View {
     /// The coach was signed out when this sheet opened, so signing in here
     /// joins straight away.
     @State private var signedInHere = false
+    /// The invite waiting on "What should we call you?".
+    @State private var askingName: AccountSharing.InvitePreview?
+    @State private var enteredName = ""
 
     var body: some View {
         NavigationStack {
@@ -56,6 +59,16 @@ struct JoinTeamSheet: View {
                         }
                     }
                 }
+        }
+        .alert("What should we call you?",
+               isPresented: Binding(get: { askingName != nil }, set: { if !$0 { askingName = nil } }),
+               presenting: askingName) { p in
+            TextField("Your name", text: $enteredName)
+                .textInputAutocapitalization(.words)
+            Button("Join Team") { join(p, name: AccountSharing.nameToSave(enteredName, current: nil) ?? "") }
+            Button("Skip", role: .cancel) { join(p, name: "") }
+        } message: { p in
+            Text("The other coaches on \(p.teamName) see this name. You can change it later in Shared with You.")
         }
         .task(id: "\(account.isLoaded)-\(account.user?.id.uuidString ?? "")") { await load() }
     }
@@ -132,14 +145,16 @@ struct JoinTeamSheet: View {
         }
     }
 
-    /// The name this coach goes by on their own teams (set by the coach-name
-    /// prompt). Joined teams carry the head coach's name, so they're skipped.
-    /// Empty is fine: the server falls back to the account's name.
-    private var myCoachName: String {
-        store.teams
+    /// The name to join with: the one on this coach's own teams, else the one
+    /// from their sign-in. Joined teams carry the head coach's name, so they're
+    /// skipped. Nil when all there is is a device name: then they're asked.
+    private var myCoachName: String? {
+        let own = store.teams
             .filter { store.access(for: $0.id)?.isOwner ?? true }
-            .map { $0.coachName.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .first { !$0.isEmpty } ?? ""
+            .map(\.coachName)
+        let metadata = account.user?.userMetadata ?? [:]
+        let signIn = ["display_name", "full_name", "name"].compactMap { metadata[$0]?.stringValue }
+        return AccountSharing.joinName(from: own + signIn, deviceName: UIDevice.current.name)
     }
 
     private func load() async {
@@ -171,10 +186,22 @@ struct JoinTeamSheet: View {
     }
 
     private func join(_ p: AccountSharing.InvitePreview) {
+        // Already on the team: joining again keeps the name they have.
+        if let name = p.isMember ? "" : myCoachName {
+            join(p, name: name)
+        } else {
+            phase = .ready(p)
+            enteredName = ""
+            askingName = p
+        }
+    }
+
+    /// An empty name is fine: the coach can add one later in Shared with You.
+    private func join(_ p: AccountSharing.InvitePreview, name: String) {
         phase = .joining(p)
         Task {
             do {
-                guard let teamID = try await AccountSharing.accept(token: token, name: myCoachName) else {
+                guard let teamID = try await AccountSharing.accept(token: token, name: name) else {
                     await PendingInvite.finished()
                     phase = .invalid
                     return

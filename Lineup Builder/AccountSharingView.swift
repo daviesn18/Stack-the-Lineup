@@ -34,6 +34,9 @@ struct AccountSharingView: View {
     @State private var removing: TeamCoach?
     @State private var confirmingStop = false
     @State private var confirmingLeave = false
+    /// The Your Name field on a team this coach joined.
+    @State private var myName = ""
+    @FocusState private var editingName: Bool
 
     private var access: TeamAccess? { store.access(for: teamID) }
     private var teamName: String { store.teams.first(where: { $0.id == teamID })?.name ?? "this team" }
@@ -175,6 +178,31 @@ struct AccountSharingView: View {
             Text(permission(access.role).participantExplanation)
         }
 
+        Section {
+            HStack {
+                Text("Your Name")
+                Spacer()
+                TextField("Your name", text: $myName)
+                    .multilineTextAlignment(.trailing)
+                    .textInputAutocapitalization(.words)
+                    .autocorrectionDisabled()
+                    .submitLabel(.done)
+                    .focused($editingName)
+                    .onSubmit { saveMyName(access) }
+            }
+            if AccountSharing.nameToSave(myName, current: access.myName) != nil {
+                Button("Save Name") { saveMyName(access) }
+            }
+        } footer: {
+            Text("The other coaches see this name here and on lineups you finalize.")
+        }
+        .onAppear { myName = access.myName ?? "" }
+        // A sync can bring the name in after the screen opens; don't replace
+        // what the coach is typing.
+        .onChange(of: access.myName) { _, new in
+            if !editingName { myName = new ?? "" }
+        }
+
         Section("Coaches") {
             LabeledContent(access.ownerDisplayName, value: "Head coach")
             ForEach(access.coaches) { coach in coachRow(coach) }
@@ -230,6 +258,16 @@ struct AccountSharingView: View {
         guard access?.isOwner == true else { return }
         link = try? await AccountSharing.liveLink(team: teamID)
         loadedLink = true
+    }
+
+    private func saveMyName(_ access: TeamAccess) {
+        guard let name = AccountSharing.nameToSave(myName, current: access.myName) else { return }
+        editingName = false
+        myName = name
+        run("Saving…") {
+            try await AccountSharing.setMyName(team: teamID, name: name)
+            Analytics.signal("sharing.account.nameChanged")
+        }
     }
 
     private func refresh() async {
