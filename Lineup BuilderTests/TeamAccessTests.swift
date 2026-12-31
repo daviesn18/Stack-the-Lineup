@@ -49,6 +49,23 @@ final class TeamAccessTests: XCTestCase {
         XCTAssertEqual(TeamCoach(userID: UUID(), role: .editor, name: "  ", joinedAt: nil).displayName, "Coach")
     }
 
+    // MARK: - A joined coach's own name
+
+    func testOnlyANewRealNameIsSaved() {
+        XCTAssertEqual(AccountSharing.nameToSave("  Jo Park ", current: "iPad"), "Jo Park")
+        XCTAssertEqual(AccountSharing.nameToSave("Jo", current: nil), "Jo", "access saved before 4.0 (53)")
+        XCTAssertNil(AccountSharing.nameToSave(" Jo ", current: "Jo"), "unchanged")
+        XCTAssertNil(AccountSharing.nameToSave("   ", current: "Jo"), "a name can't be cleared")
+        XCTAssertEqual(AccountSharing.nameToSave(String(repeating: "a", count: 80), current: nil)?.count, 60)
+    }
+
+    func testJoiningSkipsDeviceNames() {
+        XCTAssertEqual(AccountSharing.joinName(from: ["", "iPhone", "iPad", " Jo ", "Sam"], deviceName: "iPad"), "Jo")
+        XCTAssertNil(AccountSharing.joinName(from: ["iPhone", "Nick's iPad", " "], deviceName: "Nick's iPad"),
+                     "nothing real, so the coach is asked")
+        XCTAssertNil(AccountSharing.joinName(from: [], deviceName: "iPhone"))
+    }
+
     // MARK: - Invite links
 
     private let token = String(repeating: "ab12", count: 16)

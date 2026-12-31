@@ -158,4 +158,68 @@ final class TeamStorageTests: XCTestCase {
         XCTAssertTrue(result.teams.isEmpty)
         XCTAssertNil(result.activeTeam)
     }
+
+    // MARK: - Deleted teams
+
+    private func blob(_ teams: [Team], active: UUID? = nil) -> TeamStorage.StoredBlob {
+        .init(data: try! JSONEncoder().encode(teams), activeID: active?.uuidString)
+    }
+
+    private func deleted(_ teams: Team...) -> TeamTombstones {
+        var t = TeamTombstones()
+        teams.forEach { t.remember(teamID: $0.id, recordName: $0.ckRecordName) }
+        return t
+    }
+
+    /// The two-device loop: the team was deleted here, and the other device
+    /// published its copy again.
+    func testDeletedTeamDoesNotComeBackFromAnotherDevice() {
+        let unnamed = makeTeam("")
+        let mine = UUID()
+
+        guard case .loaded(let loaded, let activeID) = TeamStorage.resolveBlob(
+            blob([unnamed], active: unnamed.id), fallback: blob([], active: mine),
+            tombstones: deleted(unnamed)
+        ) else { return XCTFail("Expected .loaded") }
+        XCTAssertTrue(loaded.isEmpty)
+        XCTAssertEqual(activeID, mine, "the open team stays the one this device had open")
+    }
+
+    func testOtherTeamsInTheSameCopyStillArrive() {
+        let unnamed = makeTeam(""), reds = makeTeam("Reds")
+
+        guard case .loaded(let loaded, _) = TeamStorage.resolveBlob(
+            blob([unnamed, reds]), fallback: blob([]), tombstones: deleted(unnamed)
+        ) else { return XCTFail("Expected .loaded") }
+        XCTAssertEqual(loaded.map(\.id), [reds.id])
+    }
+
+    func testCopyWithOnlyDeletedTeamsDoesNotReplaceThisDevicesTeams() {
+        let unnamed = makeTeam(""), reds = makeTeam("Reds")
+
+        guard case .loaded(let loaded, let activeID) = TeamStorage.resolveBlob(
+            blob([unnamed]), fallback: blob([reds], active: reds.id), tombstones: deleted(unnamed)
+        ) else { return XCTFail("Expected .loaded") }
+        XCTAssertEqual(loaded.map(\.id), [reds.id])
+        XCTAssertEqual(activeID, reds.id)
+    }
+
+    func testLoadLeavesOutTeamsDeletedOnThisDevice() {
+        let unnamed = makeTeam(""), reds = makeTeam("Reds")
+        write([unnamed, reds], activeID: reds.id)
+        TeamStorage.saveTombstones(deleted(unnamed), defaults: defaults)
+
+        guard case .loaded(let loaded, _) = TeamStorage.load(defaults: defaults) else {
+            return XCTFail("Expected .loaded")
+        }
+        XCTAssertEqual(loaded.map(\.id), [reds.id])
+    }
+
+    func testUndecodableCloudCopyIsStillDecodeFailed() {
+        let bad = TeamStorage.StoredBlob(data: Data("not json".utf8), activeID: nil)
+        guard case .decodeFailed = TeamStorage.resolveBlob(bad, fallback: blob([makeTeam("Reds")]),
+                                                           tombstones: TeamTombstones()) else {
+            return XCTFail("The safety rule: a copy that won't decode changes nothing")
+        }
+    }
 }

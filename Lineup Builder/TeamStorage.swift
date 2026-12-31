@@ -258,36 +258,66 @@ nonisolated enum TeamStorage {
 
     /// The UserDefaults / iCloud KV blob: device-only and CloudKit teams.
     private static func loadBlob(defaults: UserDefaults) -> LoadResult {
-        let localData = defaults.data(forKey: teamsKey)
+        let local = StoredBlob(data: defaults.data(forKey: teamsKey),
+                               activeID: defaults.string(forKey: activeTeamKey))
+        let tombstones = loadTombstones(defaults: defaults)
 
         #if DEBUG
-        let teamsData = localData
-        let savedID   = defaults.string(forKey: activeTeamKey)
+        return resolveBlob(local, fallback: nil, tombstones: tombstones)
         #else
         let icloud = NSUbiquitousKeyValueStore.default
+        var cloud = StoredBlob(data: icloud.data(forKey: teamsKey),
+                               activeID: icloud.string(forKey: activeTeamKey))
         let preferCloud = shouldPreferCloudBlob(
-            cloudData:    icloud.data(forKey: teamsKey),
+            cloudData:    cloud.data,
             cloudSavedAt: icloud.double(forKey: savedAtKey),
-            localData:    localData,
+            localData:    local.data,
             localSavedAt: defaults.double(forKey: savedAtKey)
         )
-        let teamsData = preferCloud ? icloud.data(forKey: teamsKey) : localData
-        let savedID = preferCloud
-            ? (icloud.string(forKey: activeTeamKey) ?? defaults.string(forKey: activeTeamKey))
-            : (defaults.string(forKey: activeTeamKey) ?? icloud.string(forKey: activeTeamKey))
+        if preferCloud {
+            cloud.activeID = cloud.activeID ?? local.activeID
+            return resolveBlob(cloud, fallback: local, tombstones: tombstones)
+        }
+        return resolveBlob(StoredBlob(data: local.data, activeID: local.activeID ?? cloud.activeID),
+                           fallback: nil, tombstones: tombstones)
         #endif
+    }
 
-        let activeID = savedID.flatMap { UUID(uuidString: $0) }
+    /// One stored copy of the blob, and the team that was open when it was saved.
+    struct StoredBlob {
+        var data: Data?
+        var activeID: String?
+    }
 
-        guard let data = teamsData else { return .empty(activeID: activeID) }
+    /// Decodes the chosen copy, leaving out teams deleted on this device.
+    ///
+    /// Another device that still has a deleted team keeps publishing it to the
+    /// shared KV store. Once every other team is in an account, this device
+    /// doesn't publish its own (empty) blob, so the other copy is always the
+    /// newer one: the "Unnamed Team" deleted on the iPhone came back from the
+    /// iPad each time the app became active, and the other way round.
+    ///
+    /// `fallback` is this device's own copy, used when the iCloud one holds
+    /// nothing but deleted teams, so that copy can't empty this device or change
+    /// which team is open.
+    static func resolveBlob(_ preferred: StoredBlob, fallback: StoredBlob?,
+                            tombstones: TeamTombstones) -> LoadResult {
+        let activeID = preferred.activeID.flatMap { UUID(uuidString: $0) }
+
+        guard let data = preferred.data else { return .empty(activeID: activeID) }
 
         guard let decoded = try? JSONDecoder().decode([Team].self, from: data) else {
             return .decodeFailed
         }
 
+        let kept = decoded.filter { !tombstones.blocks(teamID: $0.id, recordName: $0.ckRecordName) }
+        if kept.isEmpty, !decoded.isEmpty, let fallback, fallback.data != nil {
+            return resolveBlob(fallback, fallback: nil, tombstones: tombstones)
+        }
+
         // Sort each team's game logs by gameDate descending — corrects any logs
         // stored out of order due to the archive-order bug.
-        return .loaded(teams: decoded.map(normalizingLogs), activeID: activeID)
+        return .loaded(teams: kept.map(normalizingLogs), activeID: activeID)
     }
 
     // MARK: - Intent Convenience
