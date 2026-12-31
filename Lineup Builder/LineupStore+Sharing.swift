@@ -113,8 +113,8 @@ nonisolated enum AccountSharing {
         return name.isEmpty || name == (current ?? "") ? nil : name
     }
 
-    /// The first real name among `candidates`, or nil when the coach has to be
-    /// asked. Teams start out named after the device they were made on, which
+    /// The first real name among `candidates`, to fill in when a coach joins.
+    /// Teams start out named after the device they were made on, which
     /// may not be this one, so "iPhone" is skipped on an iPad too.
     static func joinName(from candidates: [String], deviceName: String) -> String? {
         candidates.lazy

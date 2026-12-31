@@ -66,9 +66,10 @@ struct JoinTeamSheet: View {
             TextField("Your name", text: $enteredName)
                 .textInputAutocapitalization(.words)
             Button("Join Team") { join(p, name: AccountSharing.nameToSave(enteredName, current: nil) ?? "") }
-            Button("Skip", role: .cancel) { join(p, name: "") }
+            // Back to the invite, where they can still join.
+            Button("Cancel", role: .cancel) {}
         } message: { p in
-            Text("The other coaches on \(p.teamName) see this name. You can change it later in Shared with You.")
+            Text("The other coaches on \(p.teamName) see this name. You can change it later in the team's settings.")
         }
         .task(id: "\(account.isLoaded)-\(account.user?.id.uuidString ?? "")") { await load() }
     }
@@ -147,7 +148,7 @@ struct JoinTeamSheet: View {
 
     /// The name to join with: the one on this coach's own teams, else the one
     /// from their sign-in. Joined teams carry the head coach's name, so they're
-    /// skipped. Nil when all there is is a device name: then they're asked.
+    /// skipped, and so are device names. Only a suggestion: joining always asks.
     private var myCoachName: String? {
         let own = store.teams
             .filter { store.access(for: $0.id)?.isOwner ?? true }
@@ -187,16 +188,13 @@ struct JoinTeamSheet: View {
 
     private func join(_ p: AccountSharing.InvitePreview) {
         // Already on the team: joining again keeps the name they have.
-        if let name = p.isMember ? "" : myCoachName {
-            join(p, name: name)
-        } else {
-            phase = .ready(p)
-            enteredName = ""
-            askingName = p
-        }
+        guard !p.isMember else { return join(p, name: "") }
+        phase = .ready(p)
+        enteredName = myCoachName ?? ""
+        askingName = p
     }
 
-    /// An empty name is fine: the coach can add one later in Shared with You.
+    /// An empty name is fine: the coach can add one later in the team's settings.
     private func join(_ p: AccountSharing.InvitePreview, name: String) {
         phase = .joining(p)
         Task {

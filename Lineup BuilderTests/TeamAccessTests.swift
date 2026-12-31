@@ -62,7 +62,7 @@ final class TeamAccessTests: XCTestCase {
     func testJoiningSkipsDeviceNames() {
         XCTAssertEqual(AccountSharing.joinName(from: ["", "iPhone", "iPad", " Jo ", "Sam"], deviceName: "iPad"), "Jo")
         XCTAssertNil(AccountSharing.joinName(from: ["iPhone", "Nick's iPad", " "], deviceName: "Nick's iPad"),
-                     "nothing real, so the coach is asked")
+                     "nothing real to suggest")
         XCTAssertNil(AccountSharing.joinName(from: [], deviceName: "iPhone"))
     }
 
