@@ -3632,6 +3632,7 @@ class LineupStore: ObservableObject {
         updated.ckRecordName = teams[idx].ckRecordName
         updated.isReadOnly = teams[idx].isReadOnly
         updated.isSharedParticipant = teams[idx].isSharedParticipant
+        updated.coachName = coachNameForImport(snapshot, replacing: teams[idx].coachName)
         if accountTeamIDs.contains(updated.id), let sync = accountSync {
             // A raw copy of what's being replaced, before the replace goes out.
             let previous = teams[idx]
@@ -3639,6 +3640,18 @@ class LineupStore: ObservableObject {
         }
         teams[idx] = updated
         save(changedTeamID: id)
+    }
+
+    /// The coach's name for an imported team. A .stlteam carries the name of
+    /// whoever's team it was, and lineups finalized here would go out under it.
+    /// So: the name this coach already uses, else the file's, which is right
+    /// for a backup restored on a new phone. Never the file's when it's from a
+    /// team they only joined.
+    private func coachNameForImport(_ snapshot: Team, replacing current: String = "") -> String {
+        let device = UIDevice.current.name
+        let own = teams.filter { !isJoinedTeam($0.id) }.map(\.coachName)
+        return AccountSharing.joinName(from: [current] + own, deviceName: device)
+            ?? (isJoinedTeam(snapshot.id) ? device : snapshot.coachName)
     }
 
     /// Adds an imported team as a new entry, assigns a fresh UUID, and switches to it.
@@ -3656,6 +3669,7 @@ class LineupStore: ObservableObject {
         newTeam.ckRecordName = nil
         newTeam.isSharedParticipant = false
         newTeam.isReadOnly = false
+        newTeam.coachName = coachNameForImport(snapshot)
         let toAccount = placeNewTeam(newTeam)
         activeTeamID = newTeam.id
         save()

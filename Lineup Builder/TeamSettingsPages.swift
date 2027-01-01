@@ -672,7 +672,7 @@ struct TeamBackupPage: View {
                 }
                 if !team.players.isEmpty {
                     Button(action: exportRoster) {
-                        row("Export Roster Only", "Players only, to start another team", "person.3")
+                        row("Export Roster Only", "Players only, to start another team", "person.2")
                     }
                 }
             } header: {

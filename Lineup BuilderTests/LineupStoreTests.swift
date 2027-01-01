@@ -660,6 +660,43 @@ final class LineupStoreTests: XCTestCase {
         XCTAssertEqual(store.pendingCloudPushIDs, [edited])
     }
 
+    // MARK: Whose name an imported team carries
+
+    func testImportsUseTheNameThisCoachAlreadyGoesBy() {
+        let (edited, _) = twoTeamsSecondActive()
+        store.teams[0].coachName = "Coach A"
+        store.teams[1].coachName = ""
+        var file = makeTeam("From File")
+        file.coachName = "Coach B"
+
+        store.replaceTeam(edited, with: file)
+        XCTAssertEqual(store.teams[0].coachName, "Coach A")
+
+        store.addImportedTeam(file)
+        XCTAssertEqual(store.activeTeam.coachName, "Coach A")
+    }
+
+    func testABackupOnANewPhoneKeepsItsCoachName() {
+        for i in store.teams.indices { store.teams[i].coachName = UIDevice.current.name }
+        var file = makeTeam("Backup")
+        file.coachName = "Coach A"
+
+        store.addImportedTeam(file)
+        XCTAssertEqual(store.activeTeam.coachName, "Coach A")
+    }
+
+    func testAFileFromAJoinedTeamNeverBringsTheHeadCoachsName() {
+        let (joined, _) = twoTeamsSecondActive()
+        store.teams[0].isSharedParticipant = true
+        store.teams[1].coachName = ""
+        var file = store.teams[0]
+        file.coachName = "Coach B"
+
+        store.addImportedTeam(file)
+        XCTAssertNotEqual(store.activeTeam.id, joined)
+        XCTAssertEqual(store.activeTeam.coachName, UIDevice.current.name)
+    }
+
     func testTeamInfoSavesOnlyARealChange() {
         let (edited, _) = twoTeamsSecondActive()
         let team = store.teams[0]

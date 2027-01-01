@@ -209,9 +209,15 @@ struct SettingsView: View {
                             .font(.headline)
                             .lineLimit(1)
                             .truncationMode(.middle)
-                        Text(account.isSignedIn ? "Account, Pro and sign out" : "Sign in and Pro")
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
+                        HStack(spacing: 6) {
+                            // The dot the gear showed to get the coach here.
+                            if account.isLoaded, !account.isSignedIn {
+                                Circle().fill(Color.orange).frame(width: 8, height: 8)
+                            }
+                            Text(account.isSignedIn ? "Account, Pro and sign out" : "Not signed in")
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                        }
                     }
                 }
             }
