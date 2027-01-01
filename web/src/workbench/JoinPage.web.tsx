@@ -23,7 +23,8 @@ import { SignInPage } from './AuthPages.web';
 import { Group, Row, TextInput } from './controls';
 import { Icon } from './Icon';
 import { PrimaryButton, SecondaryButton, SUB } from './Shell';
-import { AppFrame, Note, TeamBadge } from './TeamPages.web';
+import { Note } from './NewTeamDialog';
+import { AppFrame, TeamBadge } from './TeamPages.web';
 import { C, CSS } from './theme';
 
 type Phase =

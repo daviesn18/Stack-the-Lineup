@@ -390,8 +390,14 @@ const Ctx = createContext<TeamStore | null>(null);
 /**
  * `demo` (development only) runs the store on in-memory data: nothing is
  * loaded from or saved to Supabase. Used by the /dev-grid preview.
+ *
+ * `onSaveError` is for a team opened only for its settings, beside the one the
+ * coach is working on: a save can fail after they've moved on, so whoever is
+ * still on screen shows it. It isn't counted as opening the team.
  */
-export function TeamProvider({ teamId, demo, children }: { teamId: string; demo?: TeamData; children: ReactNode }) {
+export function TeamProvider({ teamId, demo, onSaveError, children }: {
+  teamId: string; demo?: TeamData; onSaveError?(message: string): void; children: ReactNode;
+}) {
   const [data, setData] = useState<TeamData | null>(demo ?? null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -407,6 +413,7 @@ export function TeamProvider({ teamId, demo, children }: { teamId: string; demo?
   const unsaved = useRef(0);
   const refreshing = useRef<Promise<void> | null>(null);
   const [lineupRevision, setLineupRevision] = useState(0);
+  const beside = !!onSaveError;
 
   const set = (next: TeamData) => {
     if (next.archivedNotice) setNotice(next.archivedNotice);
@@ -454,12 +461,13 @@ export function TeamProvider({ teamId, demo, children }: { teamId: string; demo?
         finishing.set(id, last);
       };
     }
-    loadTeam(teamId).then(
-      (d) => { if (live) { set(d); teamOpened(d.team.id, d.players.length); } },
+    // A save still on its way from the last time this team was open goes first.
+    (finishing.get(teamId.toUpperCase()) ?? Promise.resolve()).then(() => loadTeam(teamId)).then(
+      (d) => { if (live) { set(d); if (!beside) teamOpened(d.team.id, d.players.length); } },
       (e: Error) => { if (live) setLoadError(e.message); },
     );
     return () => { live = false; };
-  }, [teamId, demo, userId]);
+  }, [teamId, demo, userId, beside]);
 
   /** Runs `work` after every earlier save; on failure, reload and report. */
   const enqueue = useCallback((work: () => Promise<void>): Promise<void> | undefined => {
@@ -468,11 +476,15 @@ export function TeamProvider({ teamId, demo, children }: { teamId: string; demo?
     if (phone.current) return phone.current.op(work).finally(() => setPending((n) => n - 1));
     unsaved.current += 1;
     queue.current = queue.current.then(work).catch(async (e: Error) => {
-      setSaveError(`${e.message}. Your last change wasn't saved; the lineup has been reloaded.`);
+      if (onSaveError) onSaveError(`${current.current?.team.name || 'Team'}: ${e.message}. Your last change wasn't saved.`);
+      else setSaveError(`${e.message}. Your last change wasn't saved; the lineup has been reloaded.`);
       await reload();
     }).finally(() => { unsaved.current -= 1; setPending((n) => n - 1); });
+    const id = teamId.toUpperCase();
+    const last = queue.current.finally(() => { if (finishing.get(id) === last) finishing.delete(id); });
+    finishing.set(id, last);
     return queue.current;
-  }, [reload, demo]);
+  }, [reload, demo, teamId, onSaveError]);
 
   const refresh = useCallback(() => {
     // Android catches up through its own sync (LineupSync.wake), which knows about changes still on the phone.
@@ -605,11 +617,15 @@ export function TeamProvider({ teamId, demo, children }: { teamId: string; demo?
       if (now.lineup.status === 'finalized' && lineup.status !== 'finalized') signal('lineup.reverted_to_draft', { trigger: 'inningCountReduced' });
     }
     enqueue(async () => {
-      await must(supabase.from('teams').update({
-        name: team.name, color_hex: team.colorHex, coach_name: team.coachName,
-        game_inning_count: team.gameInningCount,
-        fair_play_config: team.fairPlayConfig, pitching_config: team.pitchingConfig,
-      }).eq('id', team.id));
+      // Only what changed here, so a rule changed on another device meanwhile stays.
+      const fields: Row = {};
+      if (now.team.name !== team.name) fields.name = team.name;
+      if (now.team.colorHex !== team.colorHex) fields.color_hex = team.colorHex;
+      if (now.team.coachName !== team.coachName) fields.coach_name = team.coachName;
+      if (now.team.gameInningCount !== team.gameInningCount) fields.game_inning_count = team.gameInningCount;
+      if (changed(now.team.fairPlayConfig, team.fairPlayConfig)) fields.fair_play_config = team.fairPlayConfig;
+      if (changed(now.team.pitchingConfig, team.pitchingConfig)) fields.pitching_config = team.pitchingConfig;
+      if (Object.keys(fields).length) await must(supabase.from('teams').update(fields).eq('id', team.id));
       if (lineup.innings.length < now.lineup.innings.length) {
         // Cells past the new last inning would come back if the game got longer again.
         await must(supabase.from('lineup_cells').delete().eq('lineup_id', lineup.id).gte('inning', lineup.innings.length));

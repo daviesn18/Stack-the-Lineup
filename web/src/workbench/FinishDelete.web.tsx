@@ -18,7 +18,7 @@ export function FinishDelete() {
     if (!appleReturn) return;
     let live = true;
     attempt ??= finishAppleDelete(appleReturn)
-      .catch(() => 'Check your connection and open Account to see whether your account is still there.');
+      .catch(() => 'Check your connection and open Settings to see whether your account is still there.');
     void attempt.then((error) => { if (live) setState(error ? { error } : 'done'); });
     return () => { live = false; };
   }, []);

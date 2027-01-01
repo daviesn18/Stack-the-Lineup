@@ -101,3 +101,15 @@ export function demoTeam(): TeamData {
     }],
   };
 }
+
+/** More made-up teams for Settings to list beside the open one: another of the coach's own, and two shared with them. */
+export function otherDemoTeams(): TeamData[] {
+  const d = demoTeam();
+  const coach = (userId: string, name: string, role: 'editor' | 'viewer') => ({ userId, name, role, joinedAt: new Date(2026, 2, 4) });
+  const joined = { ownerId: 'DEMO-DANA', ownerName: 'Dana Ruiz', myName: 'Nick', coaches: [coach('DEMO-OWNER', 'Nick', 'editor'), coach('DEMO-SAM', 'Sam Lee', 'viewer')] };
+  return [
+    { ...newDemoTeam(), team: { ...d.team, id: 'DEMO-2', name: 'Mudcats 8U', colorHex: '34C759' }, access: { ...d.access, coaches: [coach('DEMO-SAM', 'Sam Lee', 'editor')] } },
+    { ...d, team: { ...d.team, id: 'DEMO-3', name: 'Fall Ball', colorHex: '5856D6', coachName: 'Dana' }, access: { ...joined, role: 'editor' } },
+    { ...d, team: { ...d.team, id: 'DEMO-4', name: 'All Stars', colorHex: 'FF3B30', coachName: 'Dana' }, access: { ...joined, role: 'viewer' } },
+  ];
+}

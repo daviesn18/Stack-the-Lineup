@@ -159,6 +159,13 @@ export const stopSharing = (teamId: string) => rpc<null>('stop_sharing', { p_tea
 
 export const leaveTeam = (teamId: string) => rpc<null>('leave_team', { p_team: db(teamId) });
 
+/** The server's limit (set_my_coach_name). */
+export const MAX_COACH_NAME = 60;
+
+/** Changes the name the other coaches see for this coach, on a team they joined. */
+export const setMyCoachName = (teamId: string, name: string) =>
+  rpc<null>('set_my_coach_name', { p_team: db(teamId), p_name: name });
+
 export interface InvitePreview {
   teamId: string;
   teamName: string;

@@ -71,21 +71,9 @@ export function Row({ label, help, stacked, aside, children }: { label: string; 
     );
   }
   return (
-    <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0,1fr) auto', columnGap: 24, alignItems: 'center', padding: '14px 18px', borderTop: HAIR, marginTop: -1 }}>
+    <div className="s-row" style={{ display: 'grid', gridTemplateColumns: 'minmax(0,1fr) auto', columnGap: 24, alignItems: 'center', padding: '14px 18px', borderTop: HAIR, marginTop: -1 }}>
       {text}
       {children}
-    </div>
-  );
-}
-
-export function Master({ label, help, on, onChange }: { label: string; help: string; on: boolean; onChange(): void }) {
-  return (
-    <div style={{ background: '#fff', borderRadius: 12, display: 'grid', gridTemplateColumns: 'minmax(0,1fr) auto', columnGap: 24, alignItems: 'center', padding: '16px 18px' }}>
-      <div>
-        <div style={{ fontSize: 15, fontWeight: 600 }}>{label}</div>
-        <div style={{ fontSize: 13, lineHeight: 1.4, color: SUB, marginTop: 2 }}>{help}</div>
-      </div>
-      <Toggle on={on} label={label} onChange={onChange} />
     </div>
   );
 }
@@ -229,6 +217,31 @@ export function Dialog({ title, subtitle, onClose, width = 560, footer, children
         <footer style={{ minHeight: 64, flexShrink: 0, background: '#fff', borderTop: `1px solid ${BORDER}`, padding: '12px 20px', display: 'flex', alignItems: 'center', gap: 8 }}>
           {footer}
         </footer>
+      </div>
+    </div>
+  );
+}
+
+/** A short question over the page. Esc, a click outside or Cancel leaves things as they were. */
+export function Question({ title, action, cancel = 'Cancel', onConfirm, onCancel, children }: {
+  title: string; action: string; cancel?: string; onConfirm(): void; onCancel(): void; children: ReactNode;
+}) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onCancel(); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onCancel]);
+  return (
+    <div onMouseDown={(e) => { if (e.target === e.currentTarget) onCancel(); }}
+      style={{ position: 'fixed', inset: 0, zIndex: 45, background: 'rgba(0,0,0,0.2)', display: 'grid', placeItems: 'center', padding: 16 }}>
+      <div role="alertdialog" aria-modal aria-label={title} className="pop"
+        style={{ width: 360, maxWidth: '100%', background: '#fff', borderRadius: 14, padding: 20, boxShadow: '0 12px 32px rgba(0,0,0,0.2)' }}>
+        <div style={{ fontSize: 15, fontWeight: 600 }}>{title}</div>
+        <div style={{ fontSize: 13, color: SUB, marginTop: 6, lineHeight: 1.4 }}>{children}</div>
+        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 18 }}>
+          <HeaderButton onClick={onCancel}>{cancel}</HeaderButton>
+          <HeaderButton kind="danger" onClick={onConfirm}>{action}</HeaderButton>
+        </div>
       </div>
     </div>
   );

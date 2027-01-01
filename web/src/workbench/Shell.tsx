@@ -7,14 +7,11 @@ import { useRouter } from 'expo-router';
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 
 import { scheduledTitle, upcomingGames } from '@/core/schedule';
-import { useAuth } from '@/data/auth';
-import { supabase } from '@/data/supabase';
-import { openSupportEmail } from '@/data/support';
 import { listTeams, type TeamSummary } from '@/data/teams';
 import { useTeam } from '@/data/teamStore';
 
 import { Icon } from './Icon';
-import { gameStatus, gameTitle, seasonLabel } from './gameStatus';
+import { gameStatus, gameTitle } from './gameStatus';
 import { useWorkbench, type Screen } from './state';
 import { C } from './theme';
 
@@ -33,38 +30,26 @@ const NAV: [Screen, string, string][] = [
   ['stats', 'Season stats', 'list.number'],
 ];
 
-/** `onAccount` opens the Account dialog, which the frame owns (it can't be imported here without a cycle). */
-export function Sidebar({ demo, onAccount }: { demo?: boolean; onAccount(): void }) {
+/** Hidden while Settings is open, which has its own list. `onJump` opens the ⌘K palette, which works there too. */
+export function Sidebar({ demo, onJump }: { demo?: boolean; onJump(): void }) {
   const w = useWorkbench();
   const [teamMenu, setTeamMenu] = useState(false);
-  const [jump, setJump] = useState(false);
-  const [account, setAccount] = useState(false);
   const st = gameStatus(w);
-  const onFairPlay = w.screen === 'settings' && w.settingsSection === 'fair';
-  const onSettings = w.screen === 'settings' && !onFairPlay;
   const meta = (s: Screen) => (s === 'game' ? String(1 + w.gameLogs.length) : s === 'roster' ? String(w.players.length) : '');
   // A coach who joined goes by the name they joined with, not the head coach's (Merge 4).
   const myName = (w.access.role === 'owner' ? w.team.coachName : w.access.myName) || 'Coach';
   const initials = myName.split(/\s+/).map((x) => x.charAt(0)).join('').slice(0, 2).toUpperCase();
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); setJump(true); }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, []);
-
   return (
     <aside style={{ width: 236, flexShrink: 0, background: SIDEBAR_BG, borderRight: `1px solid ${BORDER}`, padding: '12px 10px', display: 'flex', flexDirection: 'column', gap: 16, minHeight: 0, position: 'relative' }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 2 }}>
-        <button className="h-side" onClick={() => w.go('settings')} title="Team settings"
+        <button className="h-side" onClick={() => w.openSettings('team')}
           style={{ flex: 1, minWidth: 0, display: 'flex', alignItems: 'center', gap: 10, padding: '6px 8px', borderRadius: 8 }}>
           <img src="/app-icon.png" alt="" width={28} height={28}
             style={{ borderRadius: 7, flexShrink: 0, boxShadow: `0 0 0 2px ${SIDEBAR_BG}, 0 0 0 3.5px #${w.team.colorHex}` }} />
           <span style={{ flex: 1, minWidth: 0, textAlign: 'left' }}>
             <span className="ellipsis" style={{ display: 'block', fontSize: 14, fontWeight: 600 }}>{w.team.name || 'Untitled team'}</span>
-            <span style={{ display: 'block', fontSize: 12, color: SUB }}>{seasonLabel(w.lineup.gameDate)}</span>
+            <span style={{ display: 'block', fontSize: 12, color: SUB }}>Team settings</span>
           </span>
         </button>
         <button className="h-side" onClick={() => setTeamMenu((v) => !v)} aria-haspopup="menu" aria-expanded={teamMenu} aria-label="Switch team"
@@ -74,18 +59,17 @@ export function Sidebar({ demo, onAccount }: { demo?: boolean; onAccount(): void
       </div>
       {teamMenu && <TeamMenu demo={demo} onClose={() => setTeamMenu(false)} />}
 
-      <button onClick={() => setJump(true)} className="h-bright"
+      <button onClick={onJump} className="h-bright"
         style={{ height: 32, borderRadius: 8, background: '#fff', border: `1px solid rgba(60,60,67,0.14)`, padding: '0 8px 0 10px', display: 'flex', alignItems: 'center', gap: 8, width: '100%' }}>
         <span style={{ flex: 1, fontSize: 13, color: SUB }}>Jump to a game or player</span>
         <Kbd>⌘K</Kbd>
       </button>
-      {jump && <JumpPalette onClose={() => setJump(false)} />}
 
       <nav aria-label="Sections" style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
         {[
           ...NAV.map(([id, label, icon]) => ({ id: id as string, label, icon, on: w.screen === id, meta: meta(id), open: () => w.go(id) })),
-          // A section of Team settings, but coaches look for their rules here.
-          { id: 'fair', label: 'Fair play', icon: 'checkmark.shield.fill', on: onFairPlay, meta: '', open: () => w.openSettings('fair') },
+          // A page in Settings, but coaches look for their rules here.
+          { id: 'fair', label: 'Fair play', icon: 'checkmark.shield.fill', on: false, meta: '', open: () => w.openSettings('fair') },
         ].map(({ id, label, icon, on, meta: count, open }) => {
           return (
             <button key={id} onClick={open} className={on ? '' : 'h-side'} aria-current={on ? 'page' : undefined}
@@ -110,46 +94,16 @@ export function Sidebar({ demo, onAccount }: { demo?: boolean; onAccount(): void
         </button>
       </div>
 
-      <div style={{ marginTop: 'auto', borderTop: `1px solid ${BORDER}`, paddingTop: 12, display: 'flex', alignItems: 'center', gap: 10, padding: '12px 6px 0' }}>
-        <button className="h-side" onClick={() => setAccount((v) => !v)} aria-haspopup="menu" aria-expanded={account} title="Account"
-          style={{ flex: 1, minWidth: 0, display: 'flex', alignItems: 'center', gap: 10, padding: 3, margin: -3, borderRadius: 8 }}>
-          <span style={{ width: 28, height: 28, borderRadius: 14, background: C.gray5, fontSize: 11, fontWeight: 600, color: SUB, display: 'grid', placeItems: 'center', flexShrink: 0 }}>{initials}</span>
-          <span className="ellipsis" style={{ flex: 1, fontSize: 13, fontWeight: 500, textAlign: 'left' }}>{myName}</span>
-          <Icon name="chevron.up" size={12} color={SUB} />
-        </button>
-        <button className={onSettings ? '' : 'h-side'} title="Team settings" aria-label="Team settings"
-          aria-current={onSettings ? 'page' : undefined} onClick={() => w.go('settings')}
-          style={{ width: 28, height: 28, borderRadius: 7, display: 'grid', placeItems: 'center', background: onSettings ? 'rgba(60,60,67,0.10)' : 'transparent' }}>
-          <Icon name="gearshape.fill" size={16} color={onSettings ? C.blue : SUB} />
-        </button>
-      </div>
-      {account && <AccountMenu demo={demo} onClose={() => setAccount(false)} onAccount={onAccount} />}
+      <button className="h-bright" onClick={() => w.go('settings')}
+        style={{ marginTop: 'auto', display: 'flex', alignItems: 'center', gap: 10, width: '100%', padding: '8px 10px', borderRadius: 10, background: '#fff', border: `1px solid ${BORDER}`, textAlign: 'left' }}>
+        <span style={{ width: 28, height: 28, borderRadius: 14, background: C.gray5, fontSize: 11, fontWeight: 600, color: SUB, display: 'grid', placeItems: 'center', flexShrink: 0 }}>{initials}</span>
+        <span style={{ flex: 1, minWidth: 0 }}>
+          <span className="ellipsis" style={{ display: 'block', fontSize: 13, fontWeight: 500 }}>{myName}</span>
+          <span style={{ display: 'block', fontSize: 12, color: SUB }}>Settings</span>
+        </span>
+        <Icon name="gearshape.fill" size={16} color={SUB} />
+      </button>
     </aside>
-  );
-}
-
-/** Opens from the coach in the sidebar footer: who's signed in, all teams, the account, support, sign out. */
-function AccountMenu({ demo, onClose, onAccount }: { demo?: boolean; onClose(): void; onAccount(): void }) {
-  const router = useRouter();
-  const w = useWorkbench();
-  const { session } = useAuth();
-  const item: CSSProperties = { display: 'flex', alignItems: 'center', gap: 8, width: '100%', padding: '6px 9px', borderRadius: 6, fontSize: 14 };
-  return (
-    <>
-      <div onClick={onClose} style={{ position: 'fixed', inset: 0, zIndex: 20 }} />
-      <div role="menu" className="pop" style={{ position: 'absolute', bottom: 58, left: 10, right: 10, zIndex: 21, background: 'rgba(255,255,255,0.98)', borderRadius: 10, padding: 5, boxShadow: '0 10px 30px rgba(0,0,0,0.18), 0 0 0 0.5px rgba(0,0,0,0.14)' }}>
-        <div style={{ padding: '6px 9px 4px' }}>
-          <div style={{ fontSize: 12, fontWeight: 600, color: SUB }}>Signed in as</div>
-          <div className="ellipsis" style={{ fontSize: 13 }}>{demo ? 'Demo team' : session?.user.email ?? ''}</div>
-        </div>
-        <div style={{ height: 0.5, background: C.sep, margin: '5px 9px' }} />
-        <button role="menuitem" className="menu-item" style={item} onClick={() => { onClose(); w.leave(() => router.push('/')); }}>All teams</button>
-        <button role="menuitem" className="menu-item" style={item} disabled={demo} onClick={() => { onClose(); onAccount(); }}>Account…</button>
-        <button role="menuitem" className="menu-item" style={item} onClick={() => { onClose(); openSupportEmail(); }}>Contact support…</button>
-        <button role="menuitem" className="menu-item" style={item} disabled={demo}
-          onClick={() => { onClose(); w.leave(() => { void supabase.auth.signOut({ scope: 'local' }); }); }}>Sign out</button>
-      </div>
-    </>
   );
 }
 
@@ -157,7 +111,7 @@ export function Kbd({ children }: { children: string }) {
   return <span style={{ fontSize: 11, fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace', color: SUB, background: C.gray6, borderRadius: 4, padding: '2px 5px' }}>{children}</span>;
 }
 
-/** Not designed yet: a plain menu of the coach's teams, plus import. */
+/** A plain menu of the coach's teams. */
 function TeamMenu({ demo, onClose }: { demo?: boolean; onClose(): void }) {
   const router = useRouter();
   const w = useWorkbench();
@@ -186,15 +140,8 @@ function TeamMenu({ demo, onClose }: { demo?: boolean; onClose(): void }) {
           </button>
         ))}
         <div style={{ height: 0.5, background: C.sep, margin: '5px 9px' }} />
-        <button role="menuitem" className="menu-item" style={item} onClick={() => { onClose(); w.go('settings'); }}>Team settings…</button>
         <button role="menuitem" className="menu-item" style={item} onClick={() => go('/')}>All teams</button>
-        {!demo && <button role="menuitem" className="menu-item" style={item} onClick={() => go('/import')}>Import a team file…</button>}
-        {!demo && (
-          <>
-            <div style={{ height: 0.5, background: C.sep, margin: '5px 9px' }} />
-            <button role="menuitem" className="menu-item" style={item} onClick={() => { onClose(); w.leave(() => { void supabase.auth.signOut({ scope: 'local' }); }); }}>Sign out</button>
-          </>
-        )}
+        <button role="menuitem" className="menu-item" style={item} onClick={() => { onClose(); w.openSettings({ page: 'add' }); }}>Add a team…</button>
       </div>
     </>
   );
@@ -204,7 +151,7 @@ function TeamMenu({ demo, onClose }: { demo?: boolean; onClose(): void }) {
  * Not designed yet: a minimal ⌘K palette. Type to find the game, a player
  * (opens their editor) or a page; ↑↓ and Enter pick.
  */
-function JumpPalette({ onClose }: { onClose(): void }) {
+export function JumpPalette({ onClose }: { onClose(): void }) {
   const w = useWorkbench();
   const team = useTeam();
   const [q, setQ] = useState('');
@@ -223,7 +170,8 @@ function JumpPalette({ onClose }: { onClose(): void }) {
       { key: 'roster', label: 'Roster', meta: 'Page', run: () => w.go('roster') },
       { key: 'stats', label: 'Season stats', meta: 'Page', run: () => w.go('stats') },
       { key: 'fair', label: 'Fair play', meta: 'Page', run: () => w.openSettings('fair') },
-      { key: 'settings', label: 'Team settings', meta: 'Page', run: () => w.go('settings') },
+      { key: 'settings', label: 'Team settings', meta: 'Settings', run: () => w.openSettings('team') },
+      { key: 'account', label: 'Account', meta: 'Settings', run: () => w.openSettings({ page: 'account' }) },
       { key: 'whats-new', label: "What's new", meta: 'Help', run: () => w.setIntro('whatsNew') },
       { key: 'welcome', label: 'Welcome tour', meta: 'Help', run: () => w.setIntro('welcome') },
       ...w.players.map((p) => ({

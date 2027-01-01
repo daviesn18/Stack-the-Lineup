@@ -1,25 +1,28 @@
-// The Account dialog (team list header and the sidebar's account menu): who
-// is signed in, the subscription (and where to manage it), Support (email
-// with the build id), and Delete account. Deleting asks the coach to type DELETE,
-// because it erases every team and can't be undone. Also the shared
-// type-DELETE confirmation that Delete team uses.
+// Settings › Account: who is signed in, Pro (and where to manage it), sign out
+// here, and Delete account. Deleting asks the coach to type DELETE, because it
+// erases every team and can't be undone. Also the shared type-DELETE
+// confirmation that Delete team uses.
 
 import { useEffect, useState, type ReactNode } from 'react';
 
-import { useAuth } from '@/data/auth';
+import { accountTitle, signInMethods } from '@/data/accountLabel';
+import { signOutHere, useAuth } from '@/data/auth';
 import { billingFor, keepsCharging, readAccountPro, subscriptionWords, type AccountPro } from '@/data/billing';
 import { startDelete, usesApple } from '@/data/deleteAccount';
-import { buildLabel, openSupportEmail, SUPPORT_EMAIL } from '@/data/support';
 
 import { Dialog, Group, HeaderButton, Row, TextInput } from './controls';
 import { Icon } from './Icon';
 import { useProAsk } from './pro';
+import { SettingsPane, useSettings } from './settingsFrame';
 import { C } from './theme';
 
-export function AccountDialog({ onClose }: { onClose(): void }) {
+export function AccountPage({ leave }: { leave(run: () => void): void }) {
   const { session } = useAuth();
+  const { demo } = useSettings();
   const [confirming, setConfirming] = useState(false);
-  const email = session?.user.email ?? '';
+  const user = session?.user;
+  const email = accountTitle(user?.email, user?.user_metadata?.full_name);
+  const methods = signInMethods(user?.app_metadata);
   const [pro, setPro] = useState<AccountPro | null | 'loading'>('loading');
   useEffect(() => {
     let live = true;
@@ -28,40 +31,39 @@ export function AccountDialog({ onClose }: { onClose(): void }) {
   }, []);
   const subscribed = !!pro && pro !== 'loading' && keepsCharging(billingFor(pro));
 
-  if (confirming) {
-    return (
-      <ConfirmDelete title="Delete your account?" action="Delete account" onClose={() => setConfirming(false)}
-        // On success the session ends and the app returns to sign-in, closing this.
-        // With Sign in with Apple, the page leaves for Apple first (FinishDelete finishes it).
-        run={async () => (session ? startDelete(session.user) : 'Sign in again first.')}
-        notes={<>
-          {subscribed && <Warning>Deleting your account doesn&apos;t cancel your Pro subscription. Cancel it first, where you subscribed, or you&apos;ll keep being charged.</Warning>}
-          {usesApple(session?.user) && <p style={{ margin: '0 4px', fontSize: 14, lineHeight: 1.5 }}>Apple will ask you to confirm.</p>}
-        </>}>
-        This erases your sign-in ({email}) and every team you own in this account, with their rosters, lineups and game
-        history, on every device. Teams kept only on your iPhone or in iCloud aren&apos;t affected. This can&apos;t be undone.
-      </ConfirmDelete>
-    );
-  }
-
   return (
-    <Dialog title="Account" onClose={onClose} width={520}
-      footer={<span style={{ marginLeft: 'auto' }}><HeaderButton onClick={onClose}>Done</HeaderButton></span>}>
-      <Group label="Signed in as">
-        <Row label={email || 'Unknown'} help="To change your password, sign out and choose Forgot password.">{null}</Row>
+    <SettingsPane title="Account" sub="You, on every device.">
+      <Group label="You">
+        <Row label="Signed in as" help={demo ? 'Demo team' : email}>{null}</Row>
+        {methods && (
+          <Row label="Sign-in method" help={`${methods.charAt(0).toUpperCase()}${methods.slice(1)}.${/email/.test(methods) ? ' To change your password, sign out and choose Forgot password.' : ''}`}>{null}</Row>
+        )}
       </Group>
       <Subscription pro={pro} />
-      <Group label="Support">
-        <Row label="Email support" help={`${SUPPORT_EMAIL} · ${buildLabel()}`}>
-          <HeaderButton onClick={openSupportEmail}>Email us</HeaderButton>
+      <Group label="This browser">
+        <Row label="Sign out" help="Your teams stay in your account.">
+          <HeaderButton disabled={demo} onClick={() => leave(() => { void signOutHere(); })}>Sign out</HeaderButton>
         </Row>
       </Group>
       <Group label="Delete account">
         <Row label="Delete my account and data" help="Erases your sign-in and every team you own in this account, on every device. Teams kept only on your iPhone or in iCloud aren't affected.">
-          <HeaderButton kind="danger" onClick={() => setConfirming(true)}>Delete account…</HeaderButton>
+          <HeaderButton kind="danger" disabled={demo} onClick={() => setConfirming(true)}>Delete account…</HeaderButton>
         </Row>
       </Group>
-    </Dialog>
+      {confirming && (
+        <ConfirmDelete title="Delete your account?" action="Delete account" onClose={() => setConfirming(false)}
+          // On success the session ends and the app returns to sign-in, closing this.
+          // With Sign in with Apple, the page leaves for Apple first (FinishDelete finishes it).
+          run={async () => (user ? startDelete(user) : 'Sign in again first.')}
+          notes={<>
+            {subscribed && <Warning>Deleting your account doesn&apos;t cancel your Pro subscription. Cancel it first, where you subscribed, or you&apos;ll keep being charged.</Warning>}
+            {usesApple(user) && <p style={{ margin: '0 4px', fontSize: 14, lineHeight: 1.5 }}>Apple will ask you to confirm.</p>}
+          </>}>
+          This erases your sign-in ({email}) and every team you own in this account, with their rosters, lineups and game
+          history, on every device. Teams kept only on your iPhone or in iCloud aren&apos;t affected. This can&apos;t be undone.
+        </ConfirmDelete>
+      )}
+    </SettingsPane>
   );
 }
 
@@ -122,15 +124,15 @@ function Subscription({ pro }: { pro: AccountPro | null | 'loading' }) {
   const ask = useProAsk();
   if (pro === 'loading') return null;
   if (pro === null) {
-    return <Group label="Subscription"><Row label="Couldn't load your subscription" help="Check your connection and open Account again.">{null}</Row></Group>;
+    return <Group label="Pro"><Row label="Couldn't load your subscription" help="Check your connection and open Settings again.">{null}</Row></Group>;
   }
   const billing = billingFor(pro);
   const words = subscriptionWords(billing);
   const manageUrl = billing.kind === 'web' || billing.kind === 'other' ? billing.manageUrl : null;
   return (
-    <Group label="Subscription">
+    <Group label="Pro">
       <Row label={words.label} help={words.help}>
-        {manageUrl ? <HeaderButton onClick={() => window.open(manageUrl, '_blank', 'noopener')}>Manage</HeaderButton>
+        {manageUrl ? <HeaderButton onClick={() => window.open(manageUrl, '_blank', 'noopener')}>Manage subscription</HeaderButton>
           : billing.kind === 'free' && ask ? <HeaderButton kind="primary" onClick={() => ask('account')}>See Pro</HeaderButton>
             : null}
       </Row>

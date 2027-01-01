@@ -3,12 +3,11 @@
 // so hover, drag and drop, right-click and the keyboard work as on a desktop
 // app. Android will get its own screens.
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 
 import { canEdit } from '@/data/sharing';
-import { useTeam } from '@/data/teamStore';
+import { useTeam, type TeamData } from '@/data/teamStore';
 
-import { AccountDialog } from './AccountDialog';
 import { GameScreen } from './GameScreen';
 import { HistoryScreen } from './HistoryScreen';
 import { HomeScreen } from './HomeScreen';
@@ -19,34 +18,40 @@ import { Overlays } from './Overlays';
 import { ProProvider } from './pro';
 import { PlayerPanel, RosterScreen } from './RosterScreen';
 import { LeaveDialog, SettingsScreen } from './SettingsScreen';
-import { Sidebar } from './Shell';
+import { JumpPalette, Sidebar } from './Shell';
 import { useWorkbench, WorkbenchProvider } from './state';
 import { C, CSS } from './theme';
+import { useRefreshOnReturn } from './useRefreshOnReturn';
 
-export function Workbench({ demo }: { demo?: boolean }) {
+export function Workbench({ demo, demoTeams }: { demo?: boolean; demoTeams?: TeamData[] }) {
   return (
     <WorkbenchProvider>
       <ProProvider demo={demo}>
         <style>{CSS}</style>
-        <Frame demo={demo} />
+        <Frame demo={demo} demoTeams={demoTeams} />
       </ProProvider>
     </WorkbenchProvider>
   );
 }
 
-function Frame({ demo }: { demo?: boolean }) {
+function Frame({ demo, demoTeams }: { demo?: boolean; demoTeams?: TeamData[] }) {
   const w = useWorkbench();
   const { saveError, dismissSaveError, saving, notice, dismissNotice } = useTeam();
-  const [accountOpen, setAccountOpen] = useState(false);
+  const [jump, setJump] = useState(false);
+  const inSettings = w.screen === 'settings';
   useKeyboard();
-  useRefreshOnReturn();
+  useJumpKey(() => setJump(true));
+  // Settings refreshes the team it shows by itself. The player panel and New
+  // game work on their own copy of the data, so a refresh waits until they
+  // close; so do a menu, a question and a drag.
+  useRefreshOnReturn(inSettings || !!w.playerModal || !!w.newGameOpen || !!w.picker || !!w.menu || !!w.pendingOverride || !!w.dragging);
   return (
-    // Below 1024px wide (not designed yet) the frame keeps its width and the page scrolls sideways.
+    // Below 1024px wide (not designed yet) the frame keeps its width and the page scrolls sideways. Settings fits any width.
     <div className="stl" style={{ position: 'fixed', inset: 0, overflow: 'auto', background: C.grouped }}>
-      <div style={{ minWidth: 1024, height: '100%', minHeight: 600, display: 'flex' }}>
-        <Sidebar demo={demo} onAccount={() => setAccountOpen(true)} />
-        <main style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
-          {!canEdit(w.access) && (
+      <div style={{ minWidth: inSettings ? 0 : 1024, height: '100%', minHeight: inSettings ? 0 : 600, display: 'flex' }}>
+        {!inSettings && <Sidebar demo={demo} onJump={() => setJump(true)} />}
+        <main style={{ flex: 1, minWidth: 0, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
+          {!inSettings && !canEdit(w.access) && (
             <div role="status" style={{ background: C.gray6, color: C.label, fontSize: 14, padding: '8px 20px', display: 'flex', gap: 8, alignItems: 'center', borderBottom: C.hair }}>
               <Icon name="eye" size={15} color={C.label2} />
               <span>You have view-only access</span>
@@ -69,46 +74,29 @@ function Frame({ demo }: { demo?: boolean }) {
             {w.screen === 'game' && <GameScreen />}
             {w.screen === 'roster' && <RosterScreen />}
             {w.screen === 'stats' && <HistoryScreen />}
-            {w.screen === 'settings' && <SettingsScreen />}
+            {inSettings && <SettingsScreen demo={demo} demoTeams={demoTeams} />}
           </div>
         </main>
       </div>
       <Overlays />
       {w.playerModal && <PlayerPanel key={w.playerModal.id} />}
       {w.newGameOpen && <NewGameDialog />}
-      {w.pendingLeave && <LeaveDialog />}
-      {accountOpen && <AccountDialog onClose={() => setAccountOpen(false)} />}
+      {jump && <JumpPalette onClose={() => setJump(false)} />}
+      {w.pendingLeave && <LeaveDialog problems={w.pendingLeave} onAnswer={w.resolveLeave} />}
       <Intro forced={w.intro} onClosed={() => w.setIntro(null)} />
       {saving && <span aria-live="polite" style={{ position: 'fixed', right: 14, bottom: 10, fontSize: 12, color: C.label3 }}>Saving…</span>}
     </div>
   );
 }
 
-/**
- * Shows changes made on other devices when the coach comes back to this tab.
- * Settings, the player panel and New game work on their own copy of the data,
- * so a refresh waits until they close; so do a menu, a question and a drag.
- */
-function useRefreshOnReturn() {
-  const w = useWorkbench();
-  const { refresh } = useTeam();
-  const due = useRef(false);
-  const busy = w.screen === 'settings' || !!w.playerModal || w.newGameOpen || !!w.picker || !!w.menu || !!w.pendingOverride || !!w.dragging;
+function useJumpKey(open: () => void) {
   useEffect(() => {
-    const run = () => {
-      if (!due.current || busy || document.visibilityState !== 'visible') return;
-      due.current = false;
-      void refresh();
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); open(); }
     };
-    const back = () => { due.current = true; run(); };
-    run();
-    window.addEventListener('focus', back);
-    document.addEventListener('visibilitychange', back);
-    return () => {
-      window.removeEventListener('focus', back);
-      document.removeEventListener('visibilitychange', back);
-    };
-  }, [busy, refresh]);
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
 }
 
 /** Esc closes overlays; ⌘Z/Ctrl+Z undoes while the undo toast is up; on the Field view, 1-9 and the arrows switch innings; B benches and A marks absent this inning from the menu. */
