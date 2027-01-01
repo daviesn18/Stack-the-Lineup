@@ -443,12 +443,15 @@ export function TeamProvider({ teamId, demo, onSaveError, children }: {
         current: () => current.current,
         show: (d) => { if (live) set(d); else current.current = d; },
         status: (s) => { if (live) setSync(s); },
-        error: (m) => { if (live) setSaveError(m); },
+        error: (m) => {
+          if (onSaveError) onSaveError(`${current.current?.team.name || 'Team'}: ${m}`);
+          else if (live) setSaveError(m);
+        },
       });
       phone.current = engine;
       const starting = (finishing.get(id) ?? Promise.resolve()).then(() => (live ? engine.start() : undefined));
       starting.then(
-        () => { const d = current.current; if (live && d) { setLoadError(null); teamOpened(d.team.id, d.players.length); } },
+        () => { const d = current.current; if (live && d) { setLoadError(null); if (!beside) teamOpened(d.team.id, d.players.length); } },
         (e: Error) => { if (live) setLoadError(e.message); },
       );
       const front = AppState.addEventListener('change', (s) => { if (s === 'active') engine.wake(); });
@@ -467,7 +470,7 @@ export function TeamProvider({ teamId, demo, onSaveError, children }: {
       (e: Error) => { if (live) setLoadError(e.message); },
     );
     return () => { live = false; };
-  }, [teamId, demo, userId, beside]);
+  }, [teamId, demo, userId, beside, onSaveError]);
 
   /** Runs `work` after every earlier save; on failure, reload and report. */
   const enqueue = useCallback((work: () => Promise<void>): Promise<void> | undefined => {

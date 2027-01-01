@@ -2,59 +2,49 @@
 // a GameChanger CSV.
 
 import * as DocumentPicker from 'expo-document-picker';
-import { ChevronDown, ChevronRight, ChevronUp, CircleUserRound, ClipboardList, FileDown, Search, UserPlus, Users, UserX } from 'lucide-react-native';
+import { ChevronDown, ChevronRight, ChevronUp, ClipboardList, FileDown, Search, Settings as SettingsIcon, UserPlus, Users } from 'lucide-react-native';
 import { useState } from 'react';
 import { useRouter } from 'expo-router';
-import { Alert, Pressable, StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 
 import type { Player, PositionPreferenceTier } from '@/core/model';
 import { matchKey, parseRosterCsv, ROSTER_CSV_ERRORS, type ImportedPlayer } from '@/core/rosterCsv';
 import { signal } from '@/data/analytics';
 import { isOwner, ownerDisplayName } from '@/data/sharing';
-import { useTeam } from '@/data/teamStore';
+import { useTeam, type TeamData } from '@/data/teamStore';
 import { Notice, usePalette } from '@/ui/kit';
 import { Text, TextInput } from '@/ui/text';
 import { plural } from '@/workbench/gameStatus';
 import type { GateState, ProFeature } from '@/workbench/proGate';
 import { parseRosterList } from '@/workbench/rosterList';
 import { useWorkbench } from '@/workbench/state';
-import { draftFromTeam, railStatus } from '@/workbench/teamSettings';
+import { teamSummary } from '@/workbench/teamSettings';
 import { playerAvatar, TIER_STYLE } from '@/workbench/theme';
 
-import { CoachesForm } from './CoachesForm';
 import { Dismissible, Form, Line, Pill, Section, ToggleLine, useCanSave } from './parts';
 import { PlayerForm } from './PlayerForm';
 import { Screen, Tool } from './Screen';
-import { SettingsForm } from './Settings';
+import { Settings } from './Settings';
+import type { SettingsRoute } from './settingsFrame';
 import { Sheet } from './Sheet';
-import { TeamSettingsForm } from './TeamSettings';
 
 const byLastName = (a: Player, b: Player) =>
   a.lastName.localeCompare(b.lastName, undefined, { sensitivity: 'base' }) || a.firstName.localeCompare(b.firstName, undefined, { sensitivity: 'base' });
 
-type RosterOpen = 'import' | 'paste' | { csv: ImportedPlayer[] } | { player: string } | 'new' | 'settings' | 'account' | null;
+type RosterOpen = 'import' | 'paste' | { csv: ImportedPlayer[] } | { player: string } | 'new' | { settings: SettingsRoute[] } | null;
 
-export function RosterScreen({ editable, gateOf }: { editable: boolean; gateOf(f: ProFeature): GateState }) {
+export function RosterScreen({ editable, gateOf, demo, demoTeams }: { editable: boolean; gateOf(f: ProFeature): GateState; demo?: boolean; demoTeams?: TeamData[] }) {
+  const router = useRouter();
+  const { data } = useTeam();
   const [open, setOpen] = useState<RosterOpen>(null);
   const w = useWorkbench();
   const c = usePalette();
-  const { clearRoster } = useTeam();
-  const canSave = useCanSave();
   const [q, setQ] = useState('');
   const [error, setError] = useState<string | null>(null);
   const t = q.trim().toLowerCase();
   const shown = w.players.filter((p) => !t || `${p.firstName} ${p.lastName}`.toLowerCase().includes(t)).sort(byLastName);
   const close = () => setOpen(null);
   const prefs = gateOf('player_preferences') === 'open';
-
-  const askClear = () => Alert.alert('Clear all players?', `This takes ${w.players.length === 1 ? 'your one player' : `all ${w.players.length} players`} off the roster and empties your lineups. Archived games keep them. You can't undo this.`, [
-    { text: 'Cancel', style: 'cancel' },
-    { text: 'Clear all', style: 'destructive', onPress: () => {
-      if (!canSave()) return;
-      clearRoster();
-      w.showToast('Roster cleared');
-    } },
-  ]);
 
   const pickCsv = async () => {
     close();
@@ -76,8 +66,8 @@ export function RosterScreen({ editable, gateOf }: { editable: boolean; gateOf(f
   // Forms sit outside the scroll view, or the first tap with the keyboard up is lost.
   return (
     <>
-    <Screen title="Players" tools={<Tool label="Account and settings" onPress={() => setOpen('account')}><CircleUserRound size={24} color={c.accent} /></Tool>}>
-      <TeamCard gateOf={gateOf} onSettings={() => setOpen('settings')} />
+    <Screen title="Players" tools={<Tool label="Settings" onPress={() => setOpen({ settings: [] })}><SettingsIcon size={23} color={c.accent} /></Tool>}>
+      <TeamCard onSettings={(page) => setOpen({ settings: [{ page: 'team', teamId: w.team.id }, ...(page === 'coaches' ? [{ page, teamId: w.team.id }] : [])] })} />
       {editable && (
         <Section>
           <Line first onPress={() => setOpen('import')}>
@@ -100,14 +90,6 @@ export function RosterScreen({ editable, gateOf }: { editable: boolean; gateOf(f
       {shown.length > 0 && (
         <Section title={`Roster · ${plural(w.players.length, 'player')}`}>
           {shown.map((p, i) => <PlayerRow key={p.id} p={p} first={i === 0} prefs={prefs} onPress={editable ? () => setOpen({ player: p.id }) : undefined} />)}
-        </Section>
-      )}
-      {isOwner(w.access) && w.players.length > 0 && !t && (
-        <Section>
-          <Line first onPress={askClear} label="Clear all players">
-            <UserX size={21} color={c.danger} />
-            <Text style={{ flex: 1, color: c.danger, fontSize: 17 }}>Clear all players</Text>
-          </Line>
         </Section>
       )}
     </Screen>
@@ -141,20 +123,22 @@ export function RosterScreen({ editable, gateOf }: { editable: boolean; gateOf(f
       {open && typeof open === 'object' && 'csv' in open && <CsvForm players={open.csv} onClose={close} />}
       {open === 'new' && <PlayerForm gateOf={gateOf} onClose={close} />}
       {editing && <PlayerForm key={editing.id} player={editing} gateOf={gateOf} onClose={close} />}
-      {open === 'account' && <SettingsForm onClose={close} />}
-      {open === 'settings' && <TeamSettingsForm onClose={close} />}
+      {open && typeof open === 'object' && 'settings' in open && (
+        <Settings path={open.settings} open={data ?? undefined} demo={demo} demoTeams={demoTeams} onClose={close}
+          onOpenTeam={(id) => { close(); router.replace({ pathname: '/team/[id]', params: { id } }); }}
+          onImport={() => { close(); router.push('/import'); }} />
+      )}
     </>
   );
 }
 
 /** Which team this is, its settings, the way to the others, and who coaches it. */
-function TeamCard({ gateOf, onSettings }: { gateOf(f: ProFeature): GateState; onSettings(): void }) {
+function TeamCard({ onSettings }: { onSettings(page: 'team' | 'coaches'): void }) {
   const w = useWorkbench();
   const c = usePalette();
   const router = useRouter();
-  const [coaches, setCoaches] = useState(false);
   const [setup, setSetup] = useState(false);
-  const status = railStatus(draftFromTeam(w.team));
+  const status = teamSummary(w.team);
   const name = w.team.name || 'Untitled team';
   const Chevron = setup ? ChevronUp : ChevronDown;
   const others = w.access.coaches.length;
@@ -162,20 +146,20 @@ function TeamCard({ gateOf, onSettings }: { gateOf(f: ProFeature): GateState; on
   return (
     <Section>
       <View style={styles.team}>
-        <Pressable accessibilityRole="button" accessibilityLabel={`${name}, team settings`} onPress={onSettings} style={({ pressed }) => [styles.teamName, { opacity: pressed ? 0.5 : 1 }]}>
+        <Pressable accessibilityRole="button" accessibilityLabel={`${name}, settings`} onPress={() => onSettings('team')} style={({ pressed }) => [styles.teamName, { opacity: pressed ? 0.5 : 1 }]}>
           <View style={[styles.color, { backgroundColor: `#${w.team.colorHex}`, borderColor: c.line }]} />
           <View style={{ flex: 1 }}>
             <Text numberOfLines={1} style={{ color: c.ink, fontSize: 20, fontWeight: '700', letterSpacing: -0.3 }}>{name}</Text>
-            <Text style={{ color: c.muted, fontSize: 14 }}>Team settings</Text>
+            <Text style={{ color: c.muted, fontSize: 14 }}>Settings</Text>
           </View>
           <ChevronRight size={20} color={c.muted} />
         </Pressable>
         <View style={{ width: StyleSheet.hairlineWidth, height: 32, backgroundColor: c.line }} />
-        <Pressable accessibilityRole="button" accessibilityLabel="Switch team" hitSlop={14} onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Switch team" hitSlop={14} onPress={() => router.dismissTo('/')}>
           <Text style={{ color: c.accent, fontSize: 16, fontWeight: '500' }}>Switch</Text>
         </Pressable>
       </View>
-      <Line onPress={() => setCoaches(true)} label={`Coaches, ${who}`}>
+      <Line onPress={() => onSettings('coaches')} label={`Coaches, ${who}`}>
         <Users size={21} color={c.accent} />
         <Text style={{ color: c.ink, fontSize: 17 }}>Coaches</Text>
         <Text numberOfLines={1} style={{ flex: 1, textAlign: 'right', color: c.muted, fontSize: 15 }}>{who}</Text>
@@ -189,11 +173,10 @@ function TeamCard({ gateOf, onSettings }: { gateOf(f: ProFeature): GateState; on
       {setup && (
         <View style={styles.pills}>
           <Pill text={`${w.team.gameInningCount} innings`} color="teal" />
-          <Pill text={`Fair play: ${status.fair}`} color={status.fair === 'Paused' ? 'gray' : 'green'} />
-          <Pill text={`Pitching: ${status.pitch}`} color={status.pitch === 'Paused' ? 'gray' : 'green'} />
+          <Pill text={`Fair play: ${status.fair}`} color={status.fair === 'Off' ? 'gray' : 'green'} />
+          <Pill text={`Pitch counts: ${status.pitch}`} color={status.pitch === 'Off' ? 'gray' : 'green'} />
         </View>
       )}
-      {coaches && <CoachesForm gateOf={gateOf} onClose={() => setCoaches(false)} />}
     </Section>
   );
 }

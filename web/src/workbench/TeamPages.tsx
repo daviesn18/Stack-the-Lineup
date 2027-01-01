@@ -12,13 +12,13 @@ import { handOffInvite, inviteFromAccount, takeInvite } from '@/data/pendingInvi
 import { readList, writeList } from '@/data/phoneCopy';
 import { sendWaitingChanges } from '@/data/teamStore';
 import { plainError } from '@/mobile/connection';
-import { SettingsForm } from '@/mobile/Settings';
-import { DEFAULT_INNING_COUNT } from '@/core/model';
+import { NewTeamForm } from '@/mobile/NewTeamForm';
+import { Settings } from '@/mobile/Settings';
 
 import { useAuth, useIsPro } from '@/data/auth';
 import { teamToAutoOpen } from '@/data/landing';
-import { createTeam, importTeam, listTeams, previewImport, type ImportPreview, type TeamSummary } from '@/data/teams';
-import { Body, Button, Card, Field, Loading, Notice, Page, Title, usePalette } from '@/ui/kit';
+import { importTeam, listTeams, previewImport, type ImportPreview, type TeamSummary } from '@/data/teams';
+import { Body, Button, Card, Loading, Notice, Page, Title, usePalette } from '@/ui/kit';
 import { Text } from '@/ui/text';
 
 export function TeamsPage() {
@@ -72,7 +72,9 @@ export function TeamsPage() {
       }} />
     );
   }
+  // Settings sits outside the page's scroll view, or its first tap with the keyboard up is lost.
   return (
+    <>
     <Page>
       <View style={styles.header}>
         <Title>Your teams</Title>
@@ -113,70 +115,29 @@ export function TeamsPage() {
       <Button title="Import a team file" kind="secondary" onPress={() => router.push('/import')} />
       <View style={styles.account}>
         <Text style={{ color: c.muted, textAlign: 'center' }}>Signed in as {accountTitle(session?.user.email, session?.user.user_metadata?.full_name)}</Text>
-        <Button title="Account and settings" kind="secondary" onPress={() => setSettings(true)} />
+        <Button title="Settings" kind="secondary" onPress={() => setSettings(true)} />
       </View>
-      {settings && <SettingsForm onClose={() => setSettings(false)} />}
     </Page>
+      {settings && (
+        <Settings onClose={() => { setSettings(false); load(); }}
+          onOpenTeam={(id) => { setSettings(false); open(id); }} onImport={() => { setSettings(false); router.push('/import'); }} />
+      )}
+    </>
   );
 }
 
-const COLORS: [hex: string, name: string][] = [
-  ['1B2C5D', 'Navy'], ['0A84FF', 'Blue'], ['C62828', 'Red'], ['2E7D32', 'Green'],
-  ['EF6C00', 'Orange'], ['6A1B9A', 'Purple'], ['F9A825', 'Gold'], ['212121', 'Black'],
-];
-
 function NewTeam({ onCancel, onCreated }: { onCancel(): void; onCreated(id: string): void }) {
-  const c = usePalette();
-  const [name, setName] = useState('');
-  const [coach, setCoach] = useState('');
-  const [color, setColor] = useState(COLORS[0][0]);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  async function create() {
-    if (!name.trim() || busy) return;
-    setBusy(true); setError(null);
-    const out = await createTeam({ name, coachName: coach, colorHex: color, gameInningCount: DEFAULT_INNING_COUNT });
-    setBusy(false);
-    if (out.ok) onCreated(out.teamId);
-    else setError(out.reason === 'error' ? plainError(out.message) : "Couldn't create the team. Try again.");
-  }
-
   // Android's back button leaves the form, not the app.
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => { onCancel(); return true; });
     return () => sub.remove();
   }, [onCancel]);
-
-  return (
-    <Page width={560}>
-      <Title>New team</Title>
-      <Card>
-        <Field label="Team name" value={name} onChangeText={setName} placeholder="e.g. Mudcats 10U" autoFocus />
-        <Field label="Your name" value={coach} onChangeText={setCoach} placeholder="Coach name" autoComplete="name" />
-        <Text style={{ color: c.muted, fontSize: 13, fontWeight: '600' }}>TEAM COLOR</Text>
-        <View style={styles.colors} accessibilityRole="radiogroup">
-          {COLORS.map(([hex, label]) => (
-            <Pressable key={hex} accessibilityRole="radio" accessibilityLabel={label} accessibilityState={{ checked: hex === color }}
-              onPress={() => setColor(hex)} style={[styles.colorRing, { borderColor: hex === color ? c.accent : 'transparent' }]}>
-              <View style={[styles.color, { backgroundColor: `#${hex}` }]} />
-            </Pressable>
-          ))}
-        </View>
-      </Card>
-      {error && <Notice kind="error">{error}</Notice>}
-      <Button title="Create team" onPress={() => void create()} busy={busy} disabled={!name.trim()} />
-      <Button title="Cancel" kind="secondary" onPress={onCancel} disabled={busy} />
-    </Page>
-  );
+  return <Page width={560}><Title>New team</Title><NewTeamForm onCancel={onCancel} onCreated={onCreated} /></Page>;
 }
 
 const styles = StyleSheet.create({
   header: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
   account: { marginTop: 24, gap: 10 },
-  colors: { flexDirection: 'row', flexWrap: 'wrap', gap: 4 },
-  colorRing: { width: 48, height: 48, borderRadius: 24, borderWidth: 2, alignItems: 'center', justifyContent: 'center' },
-  color: { width: 36, height: 36, borderRadius: 18 },
   pro: { fontSize: 12, fontWeight: '700', letterSpacing: 1, borderWidth: 1, borderRadius: 4, paddingHorizontal: 6, paddingVertical: 2 },
   teamRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   swatch: { width: 34, height: 34, borderRadius: 17 },

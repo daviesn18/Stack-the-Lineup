@@ -52,7 +52,7 @@ export function PitchingList({ editable, onPick }: { editable: boolean; onPick(p
   const span = config.rollingWindowType === 'Calendar Week' ? 'this week' : `in ${config.rollingWindowDays} days`;
   return (
     <>
-      {!config.rulesEnabled && <Notice>Pitching rules are off. Turn them on in team settings to see rest days and pitches left.</Notice>}
+      {!config.rulesEnabled && <Notice>Pitching rules are off. Turn on Pitch counts in Settings to see rest days and pitches left.</Notice>}
       <Section title="Pitchers">
         {rows.length === 0 && <Line first><Text style={{ flex: 1, color: c.muted, fontSize: 15 }}>Everyone here is marked Never at pitcher.</Text></Line>}
         {rows.map(({ player: p, info, thrown, innings }, i) => {

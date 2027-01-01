@@ -9,13 +9,13 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { askForPush } from '@/data/push';
 import { canEdit, isOwner, isShared } from '@/data/sharing';
-import { useTeam } from '@/data/teamStore';
+import { useTeam, type TeamData } from '@/data/teamStore';
 import { Notice, usePalette } from '@/ui/kit';
 import { Text } from '@/ui/text';
 import { useWorkbench } from '@/workbench/state';
 import { C } from '@/workbench/theme';
 
-import { plainError } from './connection';
+import { saveErrorText } from './connection';
 import { DefenseScreen } from './DefenseScreen';
 import { LineupScreen } from './LineupScreen';
 import { Dismissible } from './parts';
@@ -25,7 +25,7 @@ import { useAutoSync } from './ScheduleForm';
 import { FOOTER_H, ScreenContext, TAB_SPACE, TabBar, type Tab } from './Screen';
 import { GameLogScreen, SeasonScreen } from './SeasonScreen';
 
-export function TeamScreens({ demo }: { demo?: boolean }) {
+export function TeamScreens({ demo, demoTeams }: { demo?: boolean; demoTeams?: TeamData[] }) {
   const w = useWorkbench();
   const c = usePalette();
   const router = useRouter();
@@ -58,7 +58,7 @@ export function TeamScreens({ demo }: { demo?: boolean }) {
 
   const status = sync.offline ? (sync.unsaved ? 'Offline · saved on this phone' : 'Offline') : saving ? 'Saving…' : null;
   const back = log ? { label: 'History', go: () => openGameLog(null) }
-    : { label: 'All teams', go: () => (router.canGoBack() ? router.back() : router.replace('/')) };
+    : { label: 'All teams', go: () => router.dismissTo('/') };
   const notices = (!editable || saveError || notice) ? (
     <View style={{ gap: 10 }}>
       {!editable && <Notice>You have view-only access</Notice>}
@@ -70,7 +70,7 @@ export function TeamScreens({ demo }: { demo?: boolean }) {
   return (
     <View style={{ flex: 1, backgroundColor: c.ground }}>
       <ScreenContext.Provider value={{ back, status, notices }}>
-        {tab === 'players' && <RosterScreen editable={editable} gateOf={gateOf} />}
+        {tab === 'players' && <RosterScreen editable={editable} gateOf={gateOf} demo={demo} demoTeams={demoTeams} />}
         {tab === 'lineup' && <LineupScreen editable={editable} syncing={syncing} gateOf={gateOf} />}
         {tab === 'positions' && <DefenseScreen editable={editable} gateOf={gateOf} />}
         {tab === 'history' && (log ? <GameLogScreen key={log.id} log={log} editable={editable} gateOf={gateOf} /> : <SeasonScreen gateOf={gateOf} />)}
@@ -87,11 +87,6 @@ export function TeamScreens({ demo }: { demo?: boolean }) {
       )}
     </View>
   );
-}
-
-/** The store's message, but a lost connection in plain words. */
-function saveErrorText(message: string) {
-  return plainError(message) === message ? message : "Your last change wasn't saved because the connection dropped. Make it again once you're back online.";
 }
 
 /** Another coach changed the same things while this phone was offline: only a coach can say which to keep. */

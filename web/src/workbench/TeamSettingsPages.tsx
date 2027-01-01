@@ -5,12 +5,12 @@
 // Everything here reads useTeam(), never the workbench: the team may not be the
 // one the coach is working on (see SettingsScreen).
 
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
 
 import { lastAssignedInning } from '@/core/lineupOps';
 import { POSITION_NAMES, type FairPlayConfig } from '@/core/model';
 import { signal } from '@/data/analytics';
-import { canChangeSettings, isOwner, leaveTeam, MAX_COACH_NAME, ownerDisplayName, setMyCoachName } from '@/data/sharing';
+import { canChangeSettings, isOwner, leaveTeam, ownerDisplayName } from '@/data/sharing';
 import { downloadTeamFile } from '@/data/teamExport';
 import { deleteTeam } from '@/data/teams';
 import { useTeam } from '@/data/teamStore';
@@ -25,55 +25,21 @@ import { SettingsPane, useSettings } from './settingsFrame';
 import { SUB } from './Shell';
 import type { SettingsSection } from './state';
 import {
-  changeCount, clampToGame, draftFromTeam, draftProblems, littleLeagueRows, missingAgesNote, nextBracket, positionsCleared, resetFairPlay,
-  savable, sortBrackets, teamBracket, teamWithChanges, tierCells, unfinished, type BracketRow, type SettingsDraft,
+  clampToGame, littleLeagueRows, missingAgesNote, nextBracket, positionsCleared, resetFairPlay, sortBrackets, teamBracket, tierCells,
+  type BracketRow, type SettingsDraft,
 } from './teamSettings';
 import { C } from './theme';
 import { useRefreshOnReturn } from './useRefreshOnReturn';
+import { useMyName, useTeamDraft } from './useTeamDraft';
 
 const plural = (n: number, s: string) => `${n} ${s}${n === 1 ? '' : 's'}`;
-/** Long enough to take a burst of clicks or typing as one save. */
-const SAVE_AFTER_MS = 500;
-
-/** The team's settings with this visit's edits on top, saved shortly after each one and on the way out. */
-function useTeamDraft() {
-  const { data, updateTeam } = useTeam();
-  const { setProblems } = useSettings();
-  const team = data!.team;
-  const saved = useMemo(() => draftFromTeam(team), [team]);
-  const [edits, setEdits] = useState<Partial<SettingsDraft>>({});
-  const draft: SettingsDraft = { ...saved, ...edits };
-  const ready = savable(saved, draft);
-  const unsaved = changeCount(saved, ready) > 0;
-  const problems = Object.keys(edits).length ? draftProblems(draft) : [];
-  const waiting = problems.join('\n');
-  // A refresh under a half-filled age bracket would put the other brackets back as they were.
-  useRefreshOnReturn(Object.keys(edits).length > 0);
-
-  const save = () => {
-    if (!unsaved) return;
-    updateTeam(teamWithChanges(team, saved, ready));
-    setEdits(unfinished);
-  };
-  const latest = useRef(save);
-  useEffect(() => { latest.current = save; });
-  useEffect(() => {
-    if (!unsaved) return;
-    const timer = setTimeout(() => latest.current(), SAVE_AFTER_MS);
-    return () => clearTimeout(timer);
-  }, [edits, unsaved]);
-  useEffect(() => () => latest.current(), []);
-
-  useEffect(() => { setProblems(waiting ? waiting.split('\n') : []); }, [waiting, setProblems]);
-  useEffect(() => () => setProblems([]), [setProblems]);
-
-  return { draft, problems, unsaved, set: (p: Partial<SettingsDraft>) => setEdits((e) => ({ ...e, ...p })) };
-}
-
 export function TeamPages({ section }: { section: SettingsSection }) {
   const { data, saving, saveError } = useTeam();
   const { team, players, access } = data!;
-  const { draft, problems, unsaved, set } = useTeamDraft();
+  const { setProblems } = useSettings();
+  const { draft, problems, unsaved, editing, set } = useTeamDraft(setProblems);
+  // A refresh under a half-filled age bracket would put the other brackets back as they were.
+  useRefreshOnReturn(editing);
   const locked = !canChangeSettings(access);
   const owner = ownerDisplayName(access);
   const name = team.name || 'Untitled team';
@@ -185,42 +151,11 @@ function TeamSection({ d, set }: SectionProps) {
   );
 }
 
-/** A coach who joined sets their own name on this team, whatever else is the head coach's. */
 function MyName() {
-  const { data, refresh } = useTeam();
-  const { demo } = useSettings();
-  const { team, access } = data!;
-  const [typed, setTyped] = useState<string | null>(null);
-  const [state, setState] = useState<'idle' | 'saving' | string>('idle');
-  const name = typed?.trim() ?? access.myName;
-  const due = name !== access.myName && name.length > 0 && name.length <= MAX_COACH_NAME;
-
-  const save = async () => {
-    if (!due || demo) return;
-    setState('saving');
-    try {
-      await setMyCoachName(team.id, name);
-      await refresh();
-      setTyped((t) => (t?.trim() === name ? null : t));
-      setState('idle');
-    } catch (e) {
-      setState((e as Error).message);
-    }
-  };
-  const latest = useRef(save);
-  useEffect(() => { latest.current = save; });
-  useEffect(() => {
-    if (!due) return;
-    const timer = setTimeout(() => void latest.current(), SAVE_AFTER_MS);
-    return () => clearTimeout(timer);
-  }, [typed, due]);
-  useEffect(() => () => void latest.current(), []);
-
-  const problem = typed === null ? null : !name ? 'Add your name.' : name.length > MAX_COACH_NAME ? `Use ${MAX_COACH_NAME} letters or fewer.` : null;
-  const help = problem ?? (state === 'saving' ? 'Saving…' : state === 'idle' ? 'The other coaches see it, and it goes on lineups you finalize.' : state);
+  const name = useMyName(useSettings().demo);
   return (
     <Group label="You">
-      <Row label="Your name here" help={help}><TextInput value={typed ?? access.myName} onChange={setTyped} placeholder="Coach name" label="Your name here" /></Row>
+      <Row label="Your name here" help={name.help}><TextInput value={name.value} onChange={name.set} placeholder="Coach name" label="Your name here" /></Row>
     </Group>
   );
 }

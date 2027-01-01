@@ -1,4 +1,4 @@
-// Android: account and team settings open from the team list (TeamPages.tsx).
+// Android: Settings opens over the team list (TeamPages.tsx) or a team.
 // The web uses SettingsPage.web.tsx.
 
 import { Redirect } from 'expo-router';

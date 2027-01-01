@@ -136,20 +136,15 @@ export function changeCount(saved: SettingsDraft, draft: SettingsDraft): number 
   return n;
 }
 
-/** Rules counted by the rail's "N rules on". */
-export function rulesOn(f: FairPlayConfig): number {
-  return [
-    f.noConsecutiveBench, f.equalBenchTime, f.minimumFieldingInnings > 0, f.minimumInfieldInnings > 0,
-    f.minimumOutfieldInnings > 0, f.catcherToPitcherThreshold > 0, f.pitcherToCatcherThreshold > 0, f.noRepeatPositions,
-  ].filter(Boolean).length;
-}
-
-export function railStatus(d: SettingsDraft): Record<'team' | 'fair' | 'pitch', string> {
-  const n = rulesOn(d.fair);
+/** How a team plays, in a few words each (iOS formatSummary, fairPlaySummary, pitchingSummary). */
+export function teamSummary(team: TeamInfo): Record<'format' | 'fair' | 'pitch', string> {
+  const d = draftFromTeam(team);
+  const same = (a: FairPlayConfig, b: FairPlayConfig) => RULE_KEYS.every((k) => (a[k] || 0) === (b[k] || 0));
+  const on = d.fp && RULE_KEYS.some((k) => d.fair[k]);
   return {
-    team: d.name.trim() || 'Untitled team',
-    fair: d.fp ? `${n} rule${n === 1 ? '' : 's'} on` : 'Paused',
-    pitch: !d.pc ? 'Paused' : d.cap ? `${d.capN || 0} per week cap` : 'Rest days only',
+    format: `${d.gameLen} innings, ${activeFieldPositions(d.fair).length} fielders`,
+    fair: !on ? 'Off' : same(d.fair, clampToGame(resetFairPlay(d.fair), d.gameLen)) ? 'Default' : 'Custom',
+    pitch: !d.pc ? 'Off' : !d.cap && JSON.stringify(d.brackets) === JSON.stringify(littleLeagueRows()) ? 'Little League' : 'Custom',
   };
 }
 

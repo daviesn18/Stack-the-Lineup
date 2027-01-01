@@ -5,10 +5,10 @@ import { TeamScreens } from '@/mobile/TeamScreens';
 
 import { WorkbenchProvider } from './state';
 
-export function Workbench({ demo }: { demo?: boolean; demoTeams?: TeamData[] }) {
+export function Workbench({ demo, demoTeams }: { demo?: boolean; demoTeams?: TeamData[] }) {
   return (
     <WorkbenchProvider>
-      <TeamScreens demo={demo} />
+      <TeamScreens demo={demo} demoTeams={demoTeams} />
     </WorkbenchProvider>
   );
 }
