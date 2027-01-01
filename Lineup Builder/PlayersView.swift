@@ -29,14 +29,13 @@ struct PlayersView: View {
     @State private var showingSettings = false
     @State private var showingTips = false
     @State private var showingAddTeam = false
-    @State private var showingEditTeam = false
+    @State private var showingTeamSettings = false
     @State private var showingTeamSwitcher = false
 
     // Bulk add flow
     @State private var showingBulkAdd = false
 
     // Collapsible card disclosures (default closed, one-time setup)
-    @State private var teamOpen = false
     @State private var addOpen = false
 
     // Tip overlay driven by parent iPhoneTabView
@@ -109,9 +108,9 @@ struct PlayersView: View {
                 TeamFormView(mode: .add)
                     .environmentObject(purchaseManager)
             }
-            .sheet(isPresented: $showingEditTeam) {
-                TeamFormView(mode: .edit(store.activeTeamID ?? UUID()))
-                    .environmentObject(purchaseManager)
+            // The same team page the gear leads to, one step in.
+            .sheet(isPresented: $showingTeamSettings) {
+                SettingsView(openTeam: store.activeTeam.id)
             }
             .sheet(isPresented: $showingTeamSwitcher) {
                 TeamSwitcherSheet(
@@ -184,7 +183,8 @@ struct PlayersView: View {
             teamCardSection
             playerRowsSection
             emptyStateSection
-            clearAllSection
+            // On iPhone this is in Settings, on the team's Backup page.
+            if horizontalSizeClass == .regular { clearAllSection }
         }
     }
 
@@ -218,8 +218,7 @@ struct PlayersView: View {
     private var teamCardSection: some View {
         Section {
             TeamCardView(
-                isOpen: $teamOpen,
-                onSettings: { showingEditTeam = true },
+                onSettings: { showingTeamSettings = true },
                 onSwitch: { showingTeamSwitcher = true },
                 onAddTeam: { showingAddTeam = true }
             )
@@ -437,15 +436,15 @@ struct PlayersView: View {
                 } label: {
                     Image(systemName: "info.circle")
                 }
-                // Account and app settings. iPad keeps its own gear in the
+                // All settings: you, your teams and the app. iPad keeps its own gear in the
                 // dashboard header, so this is iPhone only.
                 if horizontalSizeClass != .regular {
                     Button {
                         showingSettings = true
                     } label: {
-                        ProfileToolbarIcon(signedOut: account.isLoaded && !account.isSignedIn)
+                        SettingsToolbarIcon(signedOut: account.isLoaded && !account.isSignedIn)
                     }
-                    .accessibilityLabel(account.isSignedIn ? "Account and Settings" : "Settings, not signed in")
+                    .accessibilityLabel(account.isLoaded && !account.isSignedIn ? "Settings, not signed in" : "Settings")
                 }
             }
         }
@@ -518,56 +517,14 @@ struct PlayersView: View {
 private struct TeamCardView: View {
     @EnvironmentObject var store: LineupStore
 
-    @Binding var isOpen: Bool
     let onSettings: () -> Void
     let onSwitch: () -> Void
     let onAddTeam: () -> Void
 
-    private var team: Team? {
-        store.teams.first(where: { $0.id == store.activeTeamID })
-    }
-
-    // Fair play pill: "Off" if all rules disabled, "Custom" if any rule differs
-    // from the out-of-box defaults, "Default" otherwise.
-    private var fairPlayLabel: String {
-        guard let t = team else { return "Default" }
-        let cfg = t.fairPlayConfig
-        let allOff = !cfg.noConsecutiveBench
-            && cfg.minimumFieldingInnings == 0
-            && cfg.minimumInfieldInnings == 0
-            && cfg.minimumOutfieldInnings == 0
-        if allOff { return "Off" }
-        let isDefault = cfg.noConsecutiveBench
-            && cfg.minimumFieldingInnings == 4
-            && cfg.minimumInfieldInnings == 1
-            && cfg.minimumOutfieldInnings == 1
-        return isDefault ? "Default" : "Custom"
-    }
-
-    // Pitching pill: Off when disabled. Default when enabled with unmodified LL preset.
-    // Custom when enabled with any values changed, or a weekly cap added.
-    private var pitchingLabel: String {
-        guard let t = team else { return "Off" }
-        let cfg = t.pitchingConfig
-        guard cfg.rulesEnabled else { return "Off" }
-        let preset: [PitchingAgeBracket: PitchingLimits] = [
-            .u8:  PitchingLimits(dailyMax: 50, restDay1Min: 21, restDay2Min: 36),
-            .u10: PitchingLimits(dailyMax: 75, restDay1Min: 21, restDay2Min: 36, restDay3Min: 51, restDay4Min: 66),
-            .u12: PitchingLimits(dailyMax: 85, restDay1Min: 21, restDay2Min: 36, restDay3Min: 51, restDay4Min: 66),
-            .u14: PitchingLimits(dailyMax: 95, restDay1Min: 21, restDay2Min: 36, restDay3Min: 51, restDay4Min: 66),
-            .u16: PitchingLimits(dailyMax: 95, restDay1Min: 31, restDay2Min: 46, restDay3Min: 61, restDay4Min: 76)
-        ]
-        guard cfg.ageLimits.count == preset.count else { return "Custom" }
-        for (bracket, limits) in preset {
-            guard let stored = cfg.ageLimits[bracket],
-                  stored.dailyMax == limits.dailyMax,
-                  stored.restDay1Min == limits.restDay1Min,
-                  stored.restDay2Min == limits.restDay2Min,
-                  stored.restDay3Min == limits.restDay3Min,
-                  stored.restDay4Min == limits.restDay4Min else { return "Custom" }
-        }
-        if cfg.weeklyLimitEnabled { return "Custom" }
-        return "Default"
+    /// "6 innings. Fair play on."
+    private var summary: String {
+        let team = store.activeTeam
+        return "\(team.gameInningCount) innings. Fair play \(team.fairPlaySummary == "Off" ? "off" : "on")."
     }
 
     var body: some View {
@@ -590,7 +547,7 @@ private struct TeamCardView: View {
                                 .font(.title3.weight(.bold))
                                 .foregroundStyle(.primary)
                                 .lineLimit(1)
-                            Text("Team settings")
+                            Text(summary)
                                 .font(.footnote)
                                 .foregroundStyle(.secondary)
                         }
@@ -619,51 +576,7 @@ private struct TeamCardView: View {
                 }
                 .buttonStyle(.plain)
             }
-            .padding(.horizontal, 16)
-            .padding(.top, 16)
-            .padding(.bottom, 12)
-
-            Divider()
-
-            // Team setup disclosure
-            Button {
-                withAnimation(.easeInOut(duration: 0.2)) { isOpen.toggle() }
-            } label: {
-                HStack(spacing: 6) {
-                    Text("Team setup")
-                        .font(.subheadline.weight(.medium))
-                        .foregroundColor(.secondary)
-                    Image(systemName: "chevron.down")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundColor(Color(.tertiaryLabel))
-                        .rotationEffect(.degrees(isOpen ? 180 : 0))
-                }
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 12)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-
-            // Expanded pills
-            if isOpen {
-                FlowPills(spacing: 6) {
-                    TeamInfoPill(
-                        label: "\(store.activeTeam.gameInningCount) innings",
-                        color: .blue
-                    )
-                    TeamInfoPill(
-                        label: "Fair play: \(fairPlayLabel)",
-                        color: fairPlayLabel == "Custom" ? .green : .secondary
-                    )
-                    TeamInfoPill(
-                        label: "Pitching: \(pitchingLabel)",
-                        color: pitchingLabel == "Off" ? .secondary : (pitchingLabel == "Custom" ? .orange : .secondary)
-                    )
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 16)
-                .padding(.bottom, 16)
-            }
+            .padding(16)
         }
         .background(Color(.secondarySystemGroupedBackground))
         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
@@ -746,12 +659,12 @@ private struct AccountPromptCard: View {
     }
 }
 
-/// The toolbar's way into Settings and the account. A dot shows while signed out.
-private struct ProfileToolbarIcon: View {
+/// The toolbar's way into Settings. A dot shows while signed out.
+private struct SettingsToolbarIcon: View {
     let signedOut: Bool
 
     var body: some View {
-        Image(systemName: "person.crop.circle")
+        Image(systemName: "gearshape")
             .overlay(alignment: .topTrailing) {
                 if signedOut {
                     Circle()
@@ -760,35 +673,6 @@ private struct ProfileToolbarIcon: View {
                         .offset(x: 2, y: -1)
                 }
             }
-    }
-}
-
-// Small pill used inside TeamCardView
-private struct TeamInfoPill: View {
-    let label: String
-    let color: Color
-
-    // Orange pills use a darker text tone so they stay legible on a light fill.
-    private var textColor: Color {
-        if color == .secondary { return .secondary }
-        if color == .orange { return Color(red: 0.78, green: 0.42, blue: 0.0) }
-        return color
-    }
-
-    var body: some View {
-        Text(label)
-            .font(.caption.weight(.semibold))
-            .foregroundColor(textColor)
-            .padding(.horizontal, 9)
-            .padding(.vertical, 5)
-            .background(
-                color == .secondary
-                    ? Color(.systemGray5)
-                    : color.opacity(color == .green ? 0.15 : 0.12)
-            )
-            .clipShape(Capsule())
-            .lineLimit(1)
-            .fixedSize()
     }
 }
 
@@ -842,56 +726,6 @@ private struct AddPlayerActionButton: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-    }
-}
-
-// MARK: - Flow Layout (wrapping pills)
-
-/// Wraps its subviews left-to-right, moving to a new line when the row is full.
-private struct FlowPills: Layout {
-    var spacing: CGFloat = 6
-
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let maxWidth = proposal.width ?? .infinity
-        var rowWidth: CGFloat = 0
-        var rowHeight: CGFloat = 0
-        var totalHeight: CGFloat = 0
-        var totalWidth: CGFloat = 0
-
-        for subview in subviews {
-            let size = subview.sizeThatFits(.unspecified)
-            if rowWidth > 0, rowWidth + spacing + size.width > maxWidth {
-                totalHeight += rowHeight + spacing
-                totalWidth = max(totalWidth, rowWidth)
-                rowWidth = size.width
-                rowHeight = size.height
-            } else {
-                rowWidth += (rowWidth > 0 ? spacing : 0) + size.width
-                rowHeight = max(rowHeight, size.height)
-            }
-        }
-        totalHeight += rowHeight
-        totalWidth = max(totalWidth, rowWidth)
-        return CGSize(width: min(totalWidth, maxWidth), height: totalHeight)
-    }
-
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        let maxWidth = bounds.width
-        var x = bounds.minX
-        var y = bounds.minY
-        var rowHeight: CGFloat = 0
-
-        for subview in subviews {
-            let size = subview.sizeThatFits(.unspecified)
-            if x > bounds.minX, x + size.width - bounds.minX > maxWidth {
-                x = bounds.minX
-                y += rowHeight + spacing
-                rowHeight = 0
-            }
-            subview.place(at: CGPoint(x: x, y: y), anchor: .topLeading, proposal: ProposedViewSize(size))
-            x += size.width + spacing
-            rowHeight = max(rowHeight, size.height)
-        }
     }
 }
 

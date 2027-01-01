@@ -187,6 +187,11 @@ class PurchaseManager: ObservableObject {
     /// granted for good have nothing to cancel.
     nonisolated static func hasSubscriptionNow() async -> Bool {
         if AccountPro.cachedIsSubscription() { return true }
+        return await hasAppStoreSubscriptionNow()
+    }
+
+    /// A subscription on this Apple Account, which Apple's own sheet manages.
+    nonisolated static func hasAppStoreSubscriptionNow() async -> Bool {
         for await result in Transaction.currentEntitlements {
             if case .verified(let tx) = result, tx.productID == subscriptionProductID { return true }
         }

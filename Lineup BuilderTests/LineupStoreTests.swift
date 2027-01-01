@@ -622,6 +622,88 @@ final class LineupStoreTests: XCTestCase {
         XCTAssertEqual(store.pendingCloudPushIDs, [edited])
     }
 
+    // MARK: Settings pages, which open any team
+
+    func testGameLengthPushesTheEditedTeam() {
+        let (edited, active) = twoTeamsSecondActive()
+
+        store.updateGameInningCount(5, for: edited)
+
+        XCTAssertEqual(store.teams.first { $0.id == edited }?.gameInningCount, 5)
+        XCTAssertEqual(store.teams.first { $0.id == active }?.gameInningCount, Team().gameInningCount)
+        XCTAssertEqual(store.pendingCloudPushIDs, [edited])
+    }
+
+    func testClearingATeamThatIsNotOpenLeavesTheOpenOneAlone() {
+        let (edited, active) = twoTeamsSecondActive()
+        store.teams[0].players = [makePlayer("A")]
+        store.teams[1].players = [makePlayer("B")]
+
+        store.clearAllPlayers(teamID: edited)
+
+        XCTAssertEqual(store.teams.first { $0.id == edited }?.players.count, 0)
+        XCTAssertEqual(store.teams.first { $0.id == active }?.players.count, 1)
+        XCTAssertEqual(store.activeTeamID, active)
+        XCTAssertEqual(store.pendingCloudPushIDs, [edited])
+    }
+
+    func testReplacingATeamThatIsNotOpenLeavesTheOpenOneAlone() {
+        let (edited, active) = twoTeamsSecondActive()
+        var file = makeTeam("From File")
+        file.players = [makePlayer("A")]
+
+        store.replaceTeam(edited, with: file)
+
+        XCTAssertEqual(store.teams.first { $0.id == edited }?.name, "From File")
+        XCTAssertEqual(store.teams.first { $0.id == active }?.name, "Tigers")
+        XCTAssertEqual(store.activeTeamID, active)
+        XCTAssertEqual(store.pendingCloudPushIDs, [edited])
+    }
+
+    func testTeamInfoSavesOnlyARealChange() {
+        let (edited, _) = twoTeamsSecondActive()
+        let team = store.teams[0]
+
+        store.updateTeamInfo(id: edited, name: team.name, color: team.color)
+        XCTAssertTrue(store.pendingCloudPushIDs.isEmpty, "opening and leaving the page saves nothing")
+
+        store.updateTeamInfo(id: edited, name: "Hawks")
+        XCTAssertEqual(store.teams[0].name, "Hawks")
+        XCTAssertEqual(store.teams[0].colorHex, team.colorHex)
+        XCTAssertEqual(store.pendingCloudPushIDs, [edited])
+    }
+
+    func testLastAssignedInningDecidesTheShortenWarning() {
+        var team = makeTeam("Reds")
+        let player = makePlayer("A")
+        team.lineup.innings = Array(repeating: InningAssignment(), count: 7)
+        XCTAssertEqual(team.lastAssignedInning, 0)
+        team.lineup.innings[1].assign(player: player, position: .pitcher)
+        team.lineup.innings[4].assign(player: player, position: .pitcher)
+        XCTAssertEqual(team.lastAssignedInning, 5)
+    }
+
+    func testTeamSummaries() {
+        var team = makeTeam("Reds")
+        team.gameInningCount = 6
+        XCTAssertEqual(team.formatSummary, "6 innings, 9 fielders")
+        team.fairPlayConfig.outfielderCount = 4
+        team.fairPlayConfig.noPitcher = true
+        team.fairPlayConfig.noCatcher = true
+        XCTAssertEqual(team.formatSummary, "6 innings, 8 fielders")
+        team.fairPlayConfig = team.fairPlayConfig.resetToDefaults()
+        XCTAssertNotEqual(team.fairPlaySummary, "Custom", "positions are the format, not a fair play rule")
+        team.fairPlayConfig = team.fairPlayConfig.paused()
+        XCTAssertEqual(team.fairPlaySummary, "Off")
+
+        XCTAssertEqual(team.pitchingSummary, "Off")
+        team.pitchingConfig.rulesEnabled = true
+        team.pitchingConfig.applyLittleLeaguePreset()
+        XCTAssertEqual(team.pitchingSummary, "Little League")
+        team.pitchingConfig.weeklyLimitEnabled = true
+        XCTAssertEqual(team.pitchingSummary, "Custom")
+    }
+
     func testCoachNameStaysLocal() {
         let (edited, active) = twoTeamsSecondActive()
         let stamps = (updatedAt(edited), updatedAt(active))

@@ -9,14 +9,27 @@ struct TeamImportView: View {
     @EnvironmentObject var store: LineupStore
     @Environment(\.dismiss) var dismiss
 
+    /// What the file may do. Settings opens this for one job at a time; a file
+    /// opened from outside the app offers both.
+    enum Purpose: Equatable {
+        case replaceOpenOrAdd
+        case replace(UUID)
+        case add
+    }
+
     let imported: TeamImporter.ImportedTeam
+    var purpose: Purpose = .replaceOpenOrAdd
     /// Called after a successful import with a short confirmation string for a toast.
     let onComplete: (String) -> Void
 
     @State private var showingReplaceConfirmation = false
 
     private var currentTeamName: String {
-        store.teamName.isEmpty ? "Current Team" : store.teamName
+        if case .replace(let id) = purpose {
+            let name = store.teams.first { $0.id == id }?.name ?? ""
+            return name.isEmpty ? "Unnamed Team" : name
+        }
+        return store.teamName.isEmpty ? "Current Team" : store.teamName
     }
 
     private var importedTeamName: String {
@@ -87,28 +100,32 @@ struct TeamImportView: View {
 
                 // MARK: Action Buttons
                 VStack(spacing: 12) {
-                    Button {
-                        showingReplaceConfirmation = true
-                    } label: {
-                        Label("Replace \"\(currentTeamName)\"", systemImage: "arrow.triangle.2.circlepath")
-                            .font(.body.bold())
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 14)
-                            .background(Color.blue)
-                            .foregroundColor(.white)
-                            .clipShape(RoundedRectangle(cornerRadius: 12))
+                    if purpose != .add {
+                        Button {
+                            showingReplaceConfirmation = true
+                        } label: {
+                            Label("Replace \"\(currentTeamName)\"", systemImage: "arrow.triangle.2.circlepath")
+                                .font(.body.bold())
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 14)
+                                .background(Color.blue)
+                                .foregroundColor(.white)
+                                .clipShape(RoundedRectangle(cornerRadius: 12))
+                        }
                     }
 
-                    Button {
-                        commitAsNewTeam()
-                    } label: {
-                        Label("Start New Team", systemImage: "plus.circle")
-                            .font(.body.bold())
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 14)
-                            .background(Color(.secondarySystemBackground))
-                            .foregroundColor(.blue)
-                            .clipShape(RoundedRectangle(cornerRadius: 12))
+                    if purpose == .add || purpose == .replaceOpenOrAdd {
+                        Button {
+                            commitAsNewTeam()
+                        } label: {
+                            Label("Start New Team", systemImage: "plus.circle")
+                                .font(.body.bold())
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 14)
+                                .background(Color(.secondarySystemBackground))
+                                .foregroundColor(.blue)
+                                .clipShape(RoundedRectangle(cornerRadius: 12))
+                        }
                     }
 
                     Button {
@@ -145,7 +162,11 @@ struct TeamImportView: View {
     // MARK: - Actions
 
     private func commitAsReplacement() {
-        store.replaceActiveTeam(with: imported.team)
+        if case .replace(let id) = purpose {
+            store.replaceTeam(id, with: imported.team)
+        } else {
+            store.replaceActiveTeam(with: imported.team)
+        }
         Analytics.signal("team.import.completed", parameters: [
             "mode": "replace",
             "player_count": "\(imported.playerCount)",

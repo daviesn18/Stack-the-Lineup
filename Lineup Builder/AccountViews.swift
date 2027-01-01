@@ -2,16 +2,20 @@
 //  AccountViews.swift
 //  Lineup Builder
 //
-//  Settings › Account and the sign-in sheet (Merge 0). Signing in is optional:
+//  Settings › Account and the sign-in screen (Merge 0). Signing in is optional:
 //  signed out, the app works exactly as before.
 //
 
 import AuthenticationServices
+import StoreKit
 import SwiftUI
 
-// MARK: - Settings section
+// MARK: - Settings › Account
 
-struct AccountSection: View {
+/// You, on every device: who's signed in, Pro, signing out, and deleting the
+/// account, which sits apart at the bottom.
+struct AccountPage: View {
+    @EnvironmentObject private var purchaseManager: PurchaseManager
     @EnvironmentObject private var account: AccountManager
     @EnvironmentObject private var store: LineupStore
     @State private var confirmingSignOut = false
@@ -24,104 +28,162 @@ struct AccountSection: View {
     @State private var hasSubscription = false
     @State private var deleting = false
     @State private var deleteError: String?
+    @State private var showingPaywall = false
+    /// A subscription the coach can manage, and whether Apple bills it.
+    @State private var canManage = false
+    @State private var appStoreBills = false
+    @State private var showingManage = false
+    @Environment(\.openURL) private var openURL
 
     var body: some View {
-        Section {
+        List {
             if account.isSignedIn {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(AccountLabel.title(email: account.email, name: account.name))
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                    Text(AccountLabel.subtitle(methods: account.methods, email: account.email))
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
+                Section {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(AccountLabel.title(email: account.email, name: account.name))
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                        Text(AccountLabel.subtitle(methods: account.methods, email: account.email))
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
                 }
                 .accessibilityElement(children: .combine)
 
                 if let status = store.accountSyncStatus, !store.accountTeamIDs.isEmpty {
-                    Label(AccountSyncText.line(status), systemImage: Self.symbol(for: status))
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
+                        Label(AccountSyncText.line(status), systemImage: Self.symbol(for: status))
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
                 }
-
-                Button("Sign Out") {
-                    Task {
-                        unsyncedCount = await store.accountPendingCount()
-                        confirmingSignOut = true
-                    }
-                }
-                    .confirmationDialog(unsyncedCount > 0 ? "Some changes haven't synced" : "Sign out on this device?",
-                                        isPresented: $confirmingSignOut, titleVisibility: .visible) {
-                        if unsyncedCount > 0 {
-                            Button("Sync Now") { store.syncAccount() }
-                        }
-                        Button(unsyncedCount > 0 ? "Sign Out Anyway" : "Sign Out", role: .destructive) {
-                            Task {
-                                await account.signOut()
-                                await store.removeAccountFromDevice()
-                            }
-                        }
-                    } message: {
-                        if unsyncedCount > 0 {
-                            Text(unsyncedCount == 1
-                                 ? "1 team has changes that aren't in your account yet. Signing out removes your account's teams from this device, and those changes with them."
-                                 : "\(unsyncedCount) teams have changes that aren't in your account yet. Signing out removes your account's teams from this device, and those changes with them.")
-                        } else if !store.accountTeamIDs.isEmpty {
-                            Text("Your account's teams leave this device and stay in your account. Sign back in anytime to get them back.")
-                        } else {
-                            Text("You can sign back in anytime.")
-                        }
-                    }
-
-                Button(role: .destructive) {
-                    Task {
-                        hasSubscription = await PurchaseManager.hasSubscriptionNow()
-                        confirmingDelete = true
-                    }
-                } label: {
-                    HStack {
-                        Text("Delete Account")
-                        if deleting { Spacer(); ProgressView() }
-                    }
-                }
-                .disabled(deleting)
-                .alert("Delete your account?", isPresented: $confirmingDelete) {
-                    Button("Delete Account", role: .destructive) { delete() }
-                    Button("Cancel", role: .cancel) {}
-                } message: {
-                    Text(DeleteAccountText.message(usesApple: account.methods.contains(.apple), hasSubscription: hasSubscription))
-                }
-                .alert("Couldn't delete the account", isPresented: Binding(get: { deleteError != nil }, set: { if !$0 { deleteError = nil } })) {
-                    Button("OK", role: .cancel) {}
-                } message: {
-                    Text(deleteError ?? "")
                 }
             } else if account.isLoaded {
-                // A push inside Settings' own NavigationStack: a sheet hung on a
-                // List section (and a plain Button row) can silently do nothing.
-                NavigationLink {
-                    SignInView()
-                } label: {
-                    HStack(spacing: 12) {
-                        Image(systemName: "person.crop.circle")
-                            .font(.title3)
-                            .foregroundStyle(Color.accentColor)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Sign In")
-                            Text("Optional. One account for iPhone, iPad and the web.")
-                                .font(.footnote)
-                                .foregroundStyle(.secondary)
+                Section {
+                    NavigationLink(value: SettingsRoute.signIn) {
+                        Label {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Sign In")
+                                Text("Optional. One account for iPhone, iPad and the web.")
+                                    .font(.footnote)
+                                    .foregroundStyle(.secondary)
+                            }
+                        } icon: {
+                            Image(systemName: "person.crop.circle")
                         }
                     }
+                } footer: {
+                    Text(store.accountTeamIDs.isEmpty
+                         ? "Your teams stay on this device whether or not you sign in."
+                         : "You've been signed out. Sign back in to sync your account's teams.")
                 }
             }
-        } header: {
-            Text("Account")
-        } footer: {
-            if !account.isSignedIn && account.isLoaded {
-                Text(store.accountTeamIDs.isEmpty
-                     ? "Your teams stay on this device whether or not you sign in."
-                     : "You've been signed out. Sign back in to sync your account's teams.")
+
+            proSection
+
+            if account.isSignedIn {
+                Section {
+                    Button("Sign Out") {
+                        Task {
+                            unsyncedCount = await store.accountPendingCount()
+                            confirmingSignOut = true
+                        }
+                    }
+                        .confirmationDialog(unsyncedCount > 0 ? "Some changes haven't synced" : "Sign out on this device?",
+                                            isPresented: $confirmingSignOut, titleVisibility: .visible) {
+                            if unsyncedCount > 0 {
+                                Button("Sync Now") { store.syncAccount() }
+                            }
+                            Button(unsyncedCount > 0 ? "Sign Out Anyway" : "Sign Out", role: .destructive) {
+                                Task {
+                                    await account.signOut()
+                                    await store.removeAccountFromDevice()
+                                }
+                            }
+                        } message: {
+                            if unsyncedCount > 0 {
+                                Text(unsyncedCount == 1
+                                     ? "1 team has changes that aren't in your account yet. Signing out removes your account's teams from this device, and those changes with them."
+                                     : "\(unsyncedCount) teams have changes that aren't in your account yet. Signing out removes your account's teams from this device, and those changes with them.")
+                            } else if !store.accountTeamIDs.isEmpty {
+                                Text("Your account's teams leave this device and stay in your account. Sign back in anytime to get them back.")
+                            } else {
+                                Text("You can sign back in anytime.")
+                            }
+                        }
+                }
+
+                Section {
+                    Button(role: .destructive) {
+                        Task {
+                            hasSubscription = await PurchaseManager.hasSubscriptionNow()
+                            confirmingDelete = true
+                        }
+                    } label: {
+                        HStack {
+                            Text("Delete Account")
+                            if deleting { Spacer(); ProgressView() }
+                        }
+                    }
+                    .disabled(deleting)
+                    .alert("Delete your account?", isPresented: $confirmingDelete) {
+                        Button("Delete Account", role: .destructive) { delete() }
+                        Button("Cancel", role: .cancel) {}
+                    } message: {
+                        Text(DeleteAccountText.message(usesApple: account.methods.contains(.apple), hasSubscription: hasSubscription))
+                    }
+                    .alert("Couldn't delete the account", isPresented: Binding(get: { deleteError != nil }, set: { if !$0 { deleteError = nil } })) {
+                        Button("OK", role: .cancel) {}
+                    } message: {
+                        Text(deleteError ?? "")
+                    }
+                } footer: {
+                    Text("Erases your sign-in and everything saved to it, on every device.")
+                }
+            }
+        }
+        .navigationTitle("Account")
+        .navigationBarTitleDisplayMode(.inline)
+        .manageSubscriptionsSheet(isPresented: $showingManage)
+        .fullScreenCover(isPresented: $showingPaywall) {
+            ProGate(source: "settings", navTitle: "Stack the Lineup Pro")
+                .environmentObject(purchaseManager)
+        }
+        .task(id: purchaseManager.isPro) {
+            appStoreBills = await PurchaseManager.hasAppStoreSubscriptionNow()
+            canManage = await PurchaseManager.hasSubscriptionNow()
+        }
+    }
+
+    private var proSection: some View {
+        Section("Pro") {
+            if purchaseManager.isPro {
+                LabeledContent {
+                    Text("Active")
+                } label: {
+                    Label("Stack the Lineup Pro", systemImage: "star.circle.fill")
+                }
+                if canManage {
+                    Button("Manage Subscription") {
+                        // Bought on the web: the web's Account page manages it.
+                        if appStoreBills { showingManage = true }
+                        else if let url = URL(string: "https://app.stackthelineup.com") { openURL(url) }
+                    }
+                }
+            } else if purchaseManager.showsLockedUI {
+                // Not `else`: while the entitlement is undetermined a paying
+                // coach would be shown an upgrade pitch.
+                UpgradeRow { showingPaywall = true }
+            }
+
+            Button {
+                Task { await purchaseManager.restore() }
+            } label: {
+                if purchaseManager.isLoading { ProgressView() } else { Text("Restore Purchase") }
+            }
+            .disabled(purchaseManager.isLoading)
+
+            if let error = purchaseManager.purchaseError {
+                Text(error)
+                    .font(.caption)
+                    .foregroundStyle(.red)
             }
         }
     }
@@ -146,6 +208,27 @@ struct AccountSection: View {
                 if let message = AccountError.coachMessage(for: error) { deleteError = message }
             }
             deleting = false
+        }
+    }
+}
+
+/// The way to Pro, on the Account page and at the top of Settings.
+struct UpgradeRow: View {
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Label {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Upgrade to Pro")
+                        .foregroundStyle(Color.primary)
+                    Text("Coaches Guide PDF, Game History & AI Insights")
+                        .font(.footnote)
+                        .foregroundStyle(Color.secondary)
+                }
+            } icon: {
+                Image(systemName: "star.circle.fill")
+            }
         }
     }
 }

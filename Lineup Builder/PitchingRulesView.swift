@@ -22,8 +22,12 @@ struct PitchingRulesView: View {
     @Environment(\.dismiss) var dismiss
 
     let teamID: UUID
+    /// Pushed inside Settings: saves as you go, with no Cancel or Save.
+    var savesAsYouGo = false
 
     @State private var config: PitchingConfig = PitchingConfig()
+    /// What's saved, so a visit that changes nothing saves nothing.
+    @State private var loaded: PitchingConfig?
     @State private var expandedBracket: PitchingAgeBracket? = nil
     @State private var showingPresetConfirm = false
     /// String buffer for the weekly cap text field — lets coach type freely before committing
@@ -32,31 +36,43 @@ struct PitchingRulesView: View {
     // MARK: - Body
 
     var body: some View {
-        NavigationStack {
-            Form {
-                masterToggleSection
-                if config.rulesEnabled {
-                    weeklyCapSection
-                    ageBracketsSection
-                    presetSection
-                }
+        if savesAsYouGo {
+            form
+                .navigationTitle("Pitch Counts")
+                .navigationBarTitleDisplayMode(.inline)
+                .savesAsYouGo(edited, save: commit)
+        } else {
+            NavigationStack {
+                form
+                    .navigationTitle("Pitching Rules")
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button("Cancel") { dismiss() }
+                        }
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("Save") { save() }
+                                .fontWeight(.semibold)
+                        }
+                    }
             }
-            .navigationTitle("Pitching Rules")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") { save() }
-                        .fontWeight(.semibold)
-                }
+        }
+    }
+
+    private var form: some View {
+        Form {
+            masterToggleSection
+            if config.rulesEnabled {
+                weeklyCapSection
+                ageBracketsSection
+                presetSection
             }
-            .onAppear {
-                if let team = store.teams.first(where: { $0.id == teamID }) {
-                    config = team.pitchingConfig
-                    weeklyLimitText = config.weeklyLimit > 0 ? "\(config.weeklyLimit)" : ""
-                }
+        }
+        .onAppear {
+            if let team = store.teams.first(where: { $0.id == teamID }) {
+                config = team.pitchingConfig
+                loaded = config
+                weeklyLimitText = config.weeklyLimit > 0 ? "\(config.weeklyLimit)" : ""
             }
         }
     }
@@ -425,11 +441,20 @@ struct PitchingRulesView: View {
 
     // MARK: - Save
 
+    private var edited: PitchingConfig { config }
+
     private func save() {
         if let parsed = Int(weeklyLimitText), parsed > 0 {
             config.weeklyLimit = parsed
         }
         store.updatePitchingConfig(config, for: teamID)
         dismiss()
+    }
+
+    /// The edit so far. `loaded` is nil until the team has been read.
+    private func commit() {
+        guard let loaded, config != loaded else { return }
+        self.loaded = config
+        store.updatePitchingConfig(config, for: teamID)
     }
 }

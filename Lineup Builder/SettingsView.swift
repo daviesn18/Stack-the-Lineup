@@ -1,16 +1,36 @@
 import SwiftUI
 import TipKit
 import MessageUI
+import UserNotifications
 
 // MARK: - Settings View
 
+// MARK: - Where Settings can go
+
+enum SettingsRoute: Hashable {
+    case account, signIn, addTeam, tour, support
+    case team(UUID), teamInfo(UUID), gameFormat(UUID), fairPlay(UUID), pitching(UUID), coaches(UUID), backup(UUID)
+
+    var teamID: UUID? {
+        switch self {
+        case .account, .signIn, .addTeam, .tour, .support: return nil
+        case .team(let id), .teamInfo(let id), .gameFormat(let id), .fairPlay(let id),
+             .pitching(let id), .coaches(let id), .backup(let id): return id
+        }
+    }
+}
+
+/// Everything in one place: you, your teams, the app, and help. `openTeam`
+/// starts on that team's page, with this list one step back; the team name on
+/// Players uses it, so there is only ever one team page.
 struct SettingsView: View {
     @EnvironmentObject var store: LineupStore
     @EnvironmentObject var purchaseManager: PurchaseManager
+    @EnvironmentObject private var account: AccountManager
+    @Environment(\.scenePhase) private var scenePhase
     @Environment(\.dismiss) var dismiss
     @State private var showingQuickTips = false
     @State private var showingSiriShortcuts = false
-    @State private var showingResetConfirmation = false
     @State private var showingPaywall = false
     @State private var showingSeedConfirmation = false
     @State private var showingSeedDoneAlert = false
@@ -22,7 +42,7 @@ struct SettingsView: View {
     @State private var showingResetTipsDoneAlert = false
     @State private var showingTourRestartedAlert = false
 
-    // Version-row tap counter for the debug data seeder. See the Version row below.
+    // Version-line tap counter for the debug data seeder. See versionLine.
     @State private var versionTapCount = 0
     @State private var lastVersionTapAt: Date?
 
@@ -34,332 +54,387 @@ struct SettingsView: View {
     #endif
     @State private var showingMailComposer = false
     @State private var showingDiagnosticsFallback = false
+    @State private var path: [SettingsRoute]
+    @State private var notifications: UNAuthorizationStatus?
+
+    init(openTeam: UUID? = nil) {
+        _path = State(initialValue: openTeam.map { [.team($0)] } ?? [])
+    }
 
     var body: some View {
-        NavigationStack {
-            List {
-
-                // MARK: - Account (optional sign-in)
-                // First: the Players toolbar's profile icon opens this sheet,
-                // so the account is what the coach expects to land on.
-                AccountSection()
-
-                // MARK: - Pro Status
-                Section {
-                    if purchaseManager.isPro {
-                        HStack(spacing: 12) {
-                            Image(systemName: "star.circle.fill")
-                                .foregroundColor(.blue)
-                                .font(.title3)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("Stack the Lineup Pro")
-                                    .font(.subheadline.bold())
-                                Text("All features unlocked")
-                                    .font(.caption)
-                                    .foregroundColor(.secondary)
-                            }
-                            Spacer()
-                            Image(systemName: "checkmark.circle.fill")
-                                .foregroundColor(.green)
-                        }
-                    } else if purchaseManager.showsLockedUI {
-                        // Not `else`: while the entitlement is undetermined a
-                        // paying coach would be shown an upgrade pitch.
-                        Button {
-                            showingPaywall = true
-                        } label: {
-                            HStack(spacing: 12) {
-                                Image(systemName: "star.circle")
-                                    .foregroundColor(.blue)
-                                    .font(.title3)
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text("Upgrade to Pro")
-                                        .font(.subheadline.bold())
-                                        .foregroundColor(.primary)
-                                    Text("Coaches Guide PDF, Game History & AI Insights")
-                                        .font(.caption)
-                                        .foregroundColor(.secondary)
-                                }
-                                Spacer()
-                                Image(systemName: "chevron.right")
-                                    .font(.caption)
-                                    .foregroundColor(.secondary)
-                            }
-                        }
-
-                        Button {
-                            Task { await purchaseManager.restore() }
-                        } label: {
-                            HStack {
-                                if purchaseManager.isLoading {
-                                    ProgressView().scaleEffect(0.8)
-                                } else {
-                                    Text("Restore Purchase")
-                                }
-                            }
-                        }
-                        .disabled(purchaseManager.isLoading)
-
-                        if let error = purchaseManager.purchaseError {
-                            Text(error)
-                                .font(.caption)
-                                .foregroundColor(.red)
-                        }
-                    }
-                } header: {
-                    Text("Subscription")
+        NavigationStack(path: $path) {
+            list
+                .navigationTitle("Settings")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar { doneButton }
+                .navigationDestination(for: SettingsRoute.self) { route in
+                    page(route).toolbar { doneButton }
                 }
+        }
+        // A team that's gone (deleted, left, or removed by sync) can't keep
+        // its page open.
+        .onChange(of: store.teams.map(\.id)) { _, ids in
+            if let open = path.lazy.compactMap(\.teamID).first, !ids.contains(open) { path = [] }
+        }
+    }
 
-                // MARK: - Help
-                Section("Help & Support") {
-                    // Re-entry for anyone who skipped or dismissed the tour.
-                    // TourInSettingsTip is armed by skipping the welcome cards and
-                    // tells the coach the tour lives here in Settings. On iPhone it
-                    // anchors on the Players team card (the profile icon that opens Settings is a nav-bar
-                    // ToolbarItem, which popoverTip can't attach to); on iPad it points
-                    // at the header's content gear directly. Either way it names this
-                    // screen rather than this row — a coach who skipped needs to be
-                    // told where Settings is, not shown a row they already found.
-                    Button {
-                        TipsConfigurator.restartTour()
-                        showingTourRestartedAlert = true
-                    } label: {
-                        Label("Take the Tour", systemImage: "figure.walk.motion")
-                    }
+    private var doneButton: some ToolbarContent {
+        ToolbarItem(placement: .confirmationAction) {
+            Button("Done") { dismiss() }
+        }
+    }
 
-                    Button {
-                        showingQuickTips = true
-                    } label: {
-                        Label("Quick Tips", systemImage: "lightbulb.fill")
-                    }
+    @ViewBuilder
+    private func page(_ route: SettingsRoute) -> some View {
+        switch route {
+        case .account:            AccountPage()
+        case .signIn:             SignInView()
+        case .addTeam:            AddTeamPage { path = [.team($0)] }
+        case .tour:               tourPage
+        case .support:            supportPage
+        case .team(let id):       TeamPage(teamID: id)
+        case .teamInfo(let id):   TeamInfoPage(teamID: id)
+        case .gameFormat(let id): GameFormatPage(teamID: id)
+        case .fairPlay(let id):   FairPlayRulesView(teamID: id, savesAsYouGo: true)
+        case .pitching(let id):   PitchingRulesView(teamID: id, savesAsYouGo: true)
+        case .coaches(let id):    TeamCoachesPage(teamID: id)
+        case .backup(let id):     TeamBackupPage(teamID: id)
+        }
+    }
 
-                    // The permanent home for the phrase list. AskSiriTip fires
-                    // once and points here; without this row the voice features
-                    // are only findable by guessing the right words.
-                    Button {
-                        showingSiriShortcuts = true
-                    } label: {
-                        Label("Siri Shortcuts", systemImage: "mic.fill")
-                    }
+    // MARK: - The list
+
+    private var list: some View {
+        List {
+            youSection
+            teamsSection
+            appSection
+
+            Section("Help") {
+                NavigationLink(value: SettingsRoute.tour) {
+                    Label("Tour and Tips", systemImage: "lightbulb")
                 }
+                NavigationLink(value: SettingsRoute.support) {
+                    Label("Contact Support", systemImage: "envelope")
+                }
+            }
 
-                // MARK: - About
-                Section("About") {
-                    HStack {
-                        Text("App Name")
-                        Spacer()
-                        Text("Stack the Lineup")
-                            .foregroundColor(.secondary)
-                    }
-
-                    // Tap 7 times to reveal the debug data seeder.
-                    //
-                    // Deliberately not a long-press: press-and-hold on a version
-                    // string is how iOS users select and copy text, so a real
-                    // coach can reach it by accident. Seeding is additive (it
-                    // adds "Test Team" and leaves every other team alone), but
-                    // the new team syncs to their other devices, which is a
-                    // confusing thing to happen unprompted.
-                    //
-                    // Taps must be within 2s of each other, so a stray tap while
-                    // scrolling never accumulates toward the threshold.
-                    HStack {
-                        Text("Version")
-                        Spacer()
-                        Text(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "—")
-                            .foregroundColor(.secondary)
-                    }
+            #if DEBUG
+            Section {
+                DebugProOverridePicker()
+            } header: {
+                Text("Debug")
+            } footer: {
+                Text("Debug builds only. Forces the Pro entitlement on or off so both versions can be tested without StoreKit.")
+            }
+            Section {
+                HStack {
+                    Text("Recorded Hangs")
+                    Spacer()
+                    Text("\(debugHangCount)").foregroundStyle(.secondary)
+                }
+                Text("Simulate a 3-Second Hang")
+                    .foregroundStyle(Color.accentColor)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     .contentShape(Rectangle())
                     .onTapGesture {
-                        let now = Date()
-                        if let last = lastVersionTapAt, now.timeIntervalSince(last) > 2 {
-                            versionTapCount = 1
-                        } else {
-                            versionTapCount += 1
-                        }
-                        lastVersionTapAt = now
-
-                        if versionTapCount >= 7 {
-                            versionTapCount = 0
-                            lastVersionTapAt = nil
-                            seedTeamName = suggestedSeedName()
-                            showingSeedConfirmation = true
+                        Thread.sleep(forTimeInterval: 3)
+                        // The watchdog writes its record a tick after the
+                        // main thread comes back.
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+                            debugHangCount = HangRecorder.shared.recordCount
                         }
                     }
-
-                    // Long-press 1.5s to reset welcome cards and contextual tips
-                    HStack {
-                        Text("Build")
-                        Spacer()
-                        Text(Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "—")
-                            .foregroundColor(.secondary)
-                    }
+                Text("Clear Recorded Hangs")
+                    .foregroundStyle(debugHangCount > 0 ? Color.red : .secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     .contentShape(Rectangle())
-                    .onLongPressGesture(minimumDuration: 1.5) {
-                        showingResetTipsConfirmation = true
+                    .onTapGesture {
+                        HangRecorder.shared.clear()
+                        debugHangCount = 0
                     }
+            } footer: {
+                Text("Debug builds only. Main-thread freezes of 2 s or more, whole-app pauses in the foreground (a debugger or iOS stopping the app), and MetricKit hang reports with call stacks, which arrive after a relaunch. Each record says whether a debugger was attached. Email Diagnostics includes them.")
+            }
+            .onAppear { debugHangCount = HangRecorder.shared.recordCount }
+            #endif
 
-                    Button {
-                        if let url = URL(string: "mailto:support@stackthelineup.com") {
-                            UIApplication.shared.open(url)
-                        }
-                    } label: {
-                        HStack {
-                            Text("Support")
-                            Spacer()
-                            Text("support@stackthelineup.com")
-                                .foregroundColor(.secondary)
-                                .font(.callout)
-                        }
-                    }
+            versionLine
+        }
+        .sheet(isPresented: $showingSiriShortcuts) {
+            SiriShortcutsView()
+        }
+        .fullScreenCover(isPresented: $showingPaywall) {
+            ProGate(source: "settings", navTitle: "Stack the Lineup Pro")
+                .environmentObject(purchaseManager)
+        }
+        .alert("Create Test Team", isPresented: $showingSeedConfirmation) {
+            TextField("Team name", text: $seedTeamName)
+            Button("Create") { runSeed() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Creates a team with 10 fake players, 5 archived games, templates and a schedule. Your real teams are not affected.")
+        }
+        .alert(seedSucceeded ? "Test Team Created" : "Couldn't Create Test Team",
+               isPresented: $showingSeedDoneAlert) {
+            Button("OK") { if seedSucceeded { dismiss() } }
+        } message: {
+            Text(seedSucceeded
+                 ? "\"\(seededTeamName)\" is now your active team, with 10 players and 5 archived games. Delete it when you're done."
+                 : "The team wasn't added. Check the console for the cause.")
+        }
+        .alert("Onboarding Reset", isPresented: $showingResetTipsDoneAlert) {
+            Button("OK") {}
+        } message: {
+            Text("Close and reopen the app to see the welcome cards again.")
+        }
+        .task(id: scenePhase) {
+            // Re-read on the way back from iOS Settings, where it may change.
+            notifications = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
+        }
+    }
 
-                    // Emails a PII-safe state snapshot to support. No player,
-                    // coach, or team names — see DiagnosticsReport. Given to
-                    // coaches to send when a sharing or sync issue is otherwise
-                    // invisible from our side.
-                    Button {
-                        generateDiagnostics()
-                    } label: {
-                        HStack {
-                            Label("Email Diagnostics", systemImage: "stethoscope")
-                            Spacer()
-                            if isGeneratingDiagnostics {
-                                ProgressView().scaleEffect(0.8)
-                            }
-                        }
+    private var youSection: some View {
+        Section {
+            NavigationLink(value: SettingsRoute.account) {
+                HStack(spacing: 12) {
+                    Image(systemName: account.isSignedIn ? "person.crop.circle.fill" : "person.crop.circle")
+                        .font(.largeTitle)
+                        .foregroundStyle(account.isSignedIn ? Color.secondary : Color.accentColor)
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(account.isSignedIn
+                             ? (account.name ?? AccountLabel.title(email: account.email, name: nil))
+                             : "Account")
+                            .font(.headline)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                        Text(account.isSignedIn ? "Account, Pro and sign out" : "Sign in and Pro")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
                     }
-                    .disabled(isGeneratingDiagnostics)
                 }
+            }
+            if purchaseManager.showsLockedUI {
+                UpgradeRow { showingPaywall = true }
+            }
+        }
+    }
 
-                #if DEBUG
-                Section {
-                    DebugProOverridePicker()
-                } header: {
-                    Text("Debug")
-                } footer: {
-                    Text("Debug builds only. Forces the Pro entitlement on or off so both versions can be tested without StoreKit.")
+    private var teamsSection: some View {
+        Section("Teams") {
+            ForEach(store.teams) { team in
+                NavigationLink(value: SettingsRoute.team(team.id)) {
+                    HStack(spacing: 12) {
+                        Circle()
+                            .fill(team.color)
+                            .frame(width: 30, height: 30)
+                            .accessibilityHidden(true)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(team.displayName)
+                                .lineLimit(1)
+                            Text(store.settingsSubtitle(for: team))
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
                 }
-                Section {
+            }
+            NavigationLink(value: SettingsRoute.addTeam) {
+                Label {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Add a Team")
+                            .foregroundStyle(Color.accentColor)
+                        Text("Start fresh, join one or import a file")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                } icon: {
+                    Image(systemName: "plus.circle")
+                }
+            }
+        }
+    }
+
+    private var appSection: some View {
+        Section("App") {
+            Button(action: openNotifications) {
+                HStack {
+                    SettingsLabel("Notifications", systemImage: "bell")
+                    Spacer()
+                    if let notifications {
+                        Text(notifications == .denied ? "Off" : notifications == .notDetermined ? "Not set up" : "On")
+                            .foregroundStyle(Color.secondary)
+                    }
+                }
+            }
+            // The permanent home for the phrase list. AskSiriTip fires once and
+            // points here; without this row the voice features are only
+            // findable by guessing the right words.
+            Button {
+                showingSiriShortcuts = true
+            } label: {
+                SettingsLabel("Siri Shortcuts", systemImage: "mic")
+            }
+        }
+    }
+
+    /// iOS owns the switch, so this opens it there. Before iOS has ever asked,
+    /// there is no switch to open yet: ask first.
+    private func openNotifications() {
+        if notifications == .notDetermined {
+            Task {
+                let granted = (try? await UNUserNotificationCenter.current()
+                    .requestAuthorization(options: [.alert, .sound, .badge])) ?? false
+                notifications = granted ? .authorized : .denied
+                if granted { DeviceTokenManager.shared.registerForRemoteNotifications() }
+            }
+        } else if let url = URL(string: UIApplication.openNotificationSettingsURLString) {
+            UIApplication.shared.open(url)
+        }
+    }
+
+    // MARK: - Version line (two hidden gestures)
+
+    /// Tap 7 times for the sample-team seeder; press and hold 1.5s to reset the
+    /// welcome cards and tips. Nothing on screen hints at either, and both ask
+    /// before doing anything.
+    ///
+    /// The seeder is deliberately not the long press: press-and-hold on a
+    /// version string is how iOS users select and copy text, so a real coach
+    /// can reach it by accident. Seeding is additive (it adds "Test Team" and
+    /// leaves every other team alone), but the new team syncs to their other
+    /// devices, which is a confusing thing to happen unprompted.
+    private var versionLine: some View {
+        Section {
+            Text(Self.versionText)
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .contentShape(Rectangle())
+                .onTapGesture(perform: countVersionTap)
+                .onLongPressGesture(minimumDuration: 1.5) { showingResetTipsConfirmation = true }
+                .confirmationDialog("Reset Onboarding?", isPresented: $showingResetTipsConfirmation, titleVisibility: .visible) {
+                    Button("Reset Welcome and Tips", role: .destructive) {
+                        resetOnboardingFlags()
+                        showingResetTipsDoneAlert = true
+                    }
+                    Button("Cancel", role: .cancel) {}
+                } message: {
+                    Text("Resets the welcome cards, every tour tip, and the What's New sheet so they appear again. Your data is not affected.")
+                }
+                .listRowBackground(Color.clear)
+        }
+    }
+
+    private static let versionText: String = {
+        let info = Bundle.main.infoDictionary
+        let version = info?["CFBundleShortVersionString"] as? String ?? "?"
+        let build = info?["CFBundleVersion"] as? String ?? "?"
+        return "Stack the Lineup \(version) (\(build))"
+    }()
+
+    /// Taps must be within 2s of each other, so a stray tap while scrolling
+    /// never accumulates toward the threshold.
+    private func countVersionTap() {
+        let now = Date()
+        if let last = lastVersionTapAt, now.timeIntervalSince(last) > 2 {
+            versionTapCount = 1
+        } else {
+            versionTapCount += 1
+        }
+        lastVersionTapAt = now
+
+        if versionTapCount >= 7 {
+            versionTapCount = 0
+            lastVersionTapAt = nil
+            seedTeamName = suggestedSeedName()
+            showingSeedConfirmation = true
+        }
+    }
+
+    // MARK: - Help pages
+
+    private var tourPage: some View {
+        List {
+            Section {
+                // Re-entry for anyone who skipped or dismissed the tour.
+                // TourInSettingsTip sends a coach who skipped the welcome here.
+                Button {
+                    TipsConfigurator.restartTour()
+                    showingTourRestartedAlert = true
+                } label: {
+                    Label("Take the Tour", systemImage: "figure.walk.motion")
+                }
+                Button {
+                    showingQuickTips = true
+                } label: {
+                    Label("Quick Tips", systemImage: "lightbulb")
+                }
+            }
+        }
+        .navigationTitle("Tour and Tips")
+        .navigationBarTitleDisplayMode(.inline)
+        .sheet(isPresented: $showingQuickTips) {
+            QuickTipsView()
+        }
+        .alert("Tour Reset", isPresented: $showingTourRestartedAlert) {
+            Button("OK") { dismiss() }
+        } message: {
+            Text("Close and reopen the app, then tips will appear again as you move through the tabs.")
+        }
+    }
+
+    private var supportPage: some View {
+        List {
+            Section {
+                Button {
+                    if let url = URL(string: "mailto:support@stackthelineup.com") {
+                        UIApplication.shared.open(url)
+                    }
+                } label: {
+                    Label("Email Support", systemImage: "envelope")
+                }
+            } footer: {
+                Text("support@stackthelineup.com")
+            }
+
+            // Emails a PII-safe state snapshot to support. No player, coach, or
+            // team names: see DiagnosticsReport. Given to coaches to send when a
+            // sharing or sync issue is otherwise invisible from our side.
+            Section {
+                Button {
+                    generateDiagnostics()
+                } label: {
                     HStack {
-                        Text("Recorded Hangs")
+                        Label("Email Diagnostics", systemImage: "stethoscope")
                         Spacer()
-                        Text("\(debugHangCount)").foregroundStyle(.secondary)
+                        if isGeneratingDiagnostics { ProgressView() }
                     }
-                    Text("Simulate a 3-Second Hang")
-                        .foregroundStyle(Color.accentColor)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .contentShape(Rectangle())
-                        .onTapGesture {
-                            Thread.sleep(forTimeInterval: 3)
-                            // The watchdog writes its record a tick after the
-                            // main thread comes back.
-                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
-                                debugHangCount = HangRecorder.shared.recordCount
-                            }
-                        }
-                    Text("Clear Recorded Hangs")
-                        .foregroundStyle(debugHangCount > 0 ? Color.red : .secondary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .contentShape(Rectangle())
-                        .onTapGesture {
-                            HangRecorder.shared.clear()
-                            debugHangCount = 0
-                        }
-                } footer: {
-                    Text("Debug builds only. Main-thread freezes of 2 s or more, whole-app pauses in the foreground (a debugger or iOS stopping the app), and MetricKit hang reports with call stacks, which arrive after a relaunch. Each record says whether a debugger was attached. Email Diagnostics includes them.")
                 }
-                .onAppear { debugHangCount = HangRecorder.shared.recordCount }
-                #endif
-
-                // MARK: - Data
-                Section {
-                    Button(role: .destructive) {
-                        showingResetConfirmation = true
-                    } label: {
-                        Label("Reset All Data", systemImage: "trash.fill")
-                    }
-                } header: {
-                    Text("Data")
-                } footer: {
-                    Text("This will delete all players, lineups, and reset your team settings. This action cannot be undone.")
-                }
+                .disabled(isGeneratingDiagnostics)
+            } footer: {
+                Text("For when support asks, or a team isn't syncing. No player, coach or team names are included.")
             }
-            .navigationTitle("Settings")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { dismiss() }
-                }
+        }
+        .navigationTitle("Contact Support")
+        .navigationBarTitleDisplayMode(.inline)
+        .sheet(isPresented: $showingMailComposer) {
+            if let diagnosticsText {
+                MailComposeView(
+                    recipient: "support@stackthelineup.com",
+                    subject: "Stack the Lineup diagnostics",
+                    body: "Tell us what happened here — the diagnostics are attached and repeated below.\n\n\(diagnosticsText)",
+                    attachmentText: diagnosticsText,
+                    attachmentFilename: "stl-diagnostics.txt",
+                    onFinish: { showingMailComposer = false }
+                )
+                .ignoresSafeArea()
             }
-            .sheet(isPresented: $showingQuickTips) {
-                QuickTipsView()
-            }
-            .sheet(isPresented: $showingSiriShortcuts) {
-                SiriShortcutsView()
-            }
-            .fullScreenCover(isPresented: $showingPaywall) {
-                ProGate(source: "settings", navTitle: "Stack the Lineup Pro")
-                    .environmentObject(purchaseManager)
-            }
-            .confirmationDialog("Reset All Data?", isPresented: $showingResetConfirmation, titleVisibility: .visible) {
-                Button("Reset Everything", role: .destructive) {
-                    resetAllData()
-                }
-                Button("Cancel", role: .cancel) {}
-            } message: {
-                Text("This will permanently delete all players, lineups, team name, and settings. This cannot be undone.")
-            }
-            .alert("Create Test Team", isPresented: $showingSeedConfirmation) {
-                TextField("Team name", text: $seedTeamName)
-                Button("Create") { runSeed() }
-                Button("Cancel", role: .cancel) {}
-            } message: {
-                Text("Creates a team with 10 fake players, 5 archived games, templates and a schedule. Your real teams are not affected.")
-            }
-            .alert(seedSucceeded ? "Test Team Created" : "Couldn't Create Test Team",
-                   isPresented: $showingSeedDoneAlert) {
-                Button("OK") { if seedSucceeded { dismiss() } }
-            } message: {
-                Text(seedSucceeded
-                     ? "\"\(seededTeamName)\" is now your active team, with 10 players and 5 archived games. Delete it when you're done."
-                     : "The team wasn't added. Check the console for the cause.")
-            }
-            .confirmationDialog("Reset Onboarding?", isPresented: $showingResetTipsConfirmation, titleVisibility: .visible) {
-                Button("Reset Welcome and Tips", role: .destructive) {
-                    resetOnboardingFlags()
-                    showingResetTipsDoneAlert = true
-                }
-                Button("Cancel", role: .cancel) {}
-            } message: {
-                Text("Resets the welcome cards, every tour tip, and the What's New sheet so they appear again. Your data is not affected.")
-            }
-            .alert("Onboarding Reset", isPresented: $showingResetTipsDoneAlert) {
-                Button("OK") {}
-            } message: {
-                Text("Close and reopen the app to see the welcome cards again.")
-            }
-            .alert("Tour Reset", isPresented: $showingTourRestartedAlert) {
-                Button("OK") { dismiss() }
-            } message: {
-                Text("Close and reopen the app, then tips will appear again as you move through the tabs.")
-            }
-            .sheet(isPresented: $showingMailComposer) {
-                if let diagnosticsText {
-                    MailComposeView(
-                        recipient: "support@stackthelineup.com",
-                        subject: "Stack the Lineup diagnostics",
-                        body: "Tell us what happened here — the diagnostics are attached and repeated below.\n\n\(diagnosticsText)",
-                        attachmentText: diagnosticsText,
-                        attachmentFilename: "stl-diagnostics.txt",
-                        onFinish: { showingMailComposer = false }
-                    )
-                    .ignoresSafeArea()
-                }
-            }
-            .sheet(isPresented: $showingDiagnosticsFallback) {
-                if let diagnosticsText, let data = diagnosticsText.data(using: .utf8) {
-                    ShareSheet(items: [data], filename: "stl-diagnostics.txt")
-                }
+        }
+        .sheet(isPresented: $showingDiagnosticsFallback) {
+            if let diagnosticsText, let data = diagnosticsText.data(using: .utf8) {
+                ShareSheet(items: [data], filename: "stl-diagnostics.txt")
             }
         }
     }
@@ -406,14 +481,6 @@ struct SettingsView: View {
         var n = 2
         while existing.contains("\(base) \(n)") { n += 1 }
         return "\(base) \(n)"
-    }
-
-    private func resetAllData() {
-        store.clearAllPlayers()
-        store.updateTeamName("")
-        store.updateTeamColor(.blue)
-        UserDefaults.standard.set(false, forKey: "hasCompletedTutorial")
-        WhatsNewManager.reset()
     }
 
     /// Clears the welcome cards, then wipes the TipKit datastore so every tour

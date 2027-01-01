@@ -18,12 +18,16 @@ struct FairPlayRulesView: View {
     @Environment(\.dismiss) var dismiss
 
     let teamID: UUID
+    /// Pushed inside Settings: saves as you go, with no Cancel or Save.
+    var savesAsYouGo = false
 
     // Local working copy — only written back on Save. `config` holds the
     // coach's own values whether or not the rules are on, the same as the
     // web's settings draft; Save pauses them when `rulesEnabled` is off.
     @State private var config: FairPlayConfig = FairPlayConfig()
     @State private var rulesEnabled = true
+    /// What's saved, so a visit that changes nothing saves nothing.
+    @State private var loaded: FairPlayConfig?
 
     /// The team's game length: no minimum or threshold can be longer.
     private var gameInnings: Int {
@@ -38,36 +42,50 @@ struct FairPlayRulesView: View {
     // MARK: - Body
 
     var body: some View {
-        NavigationStack {
-            Form {
-                allRulesSection
-                positionRestrictionsSection
-                Group {
-                    benchRulesSection
-                    fieldingMinimumsSection
-                    batteryRestrictionsSection
-                    autoFillSection
-                }
-                .disabled(!rulesEnabled)
-                .opacity(rulesEnabled ? 1 : 0.45)
-                resetSection
+        if savesAsYouGo {
+            form
+                .navigationTitle("Fair Play")
+                .navigationBarTitleDisplayMode(.inline)
+                .savesAsYouGo(edited, save: commit)
+        } else {
+            NavigationStack {
+                form
+                    .navigationTitle("Fair Play Rules")
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button("Cancel") { dismiss() }
+                        }
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("Save") { save() }
+                                .fontWeight(.semibold)
+                        }
+                    }
             }
-            .navigationTitle("Fair Play Rules")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") { save() }
-                }
+        }
+    }
+
+    private var form: some View {
+        Form {
+            allRulesSection
+            // In Settings the positions live on the Game format page.
+            if !savesAsYouGo { positionRestrictionsSection }
+            Group {
+                benchRulesSection
+                fieldingMinimumsSection
+                batteryRestrictionsSection
+                autoFillSection
             }
-            .onAppear {
-                if let team = store.teams.first(where: { $0.id == teamID }) {
-                    let saved = team.fairPlayConfig.limited(toInnings: team.gameInningCount)
-                    rulesEnabled = saved.hasRuleOn
-                    config = saved.resumed()
-                }
+            .disabled(!rulesEnabled)
+            .opacity(rulesEnabled ? 1 : 0.45)
+            resetSection
+        }
+        .onAppear {
+            if let team = store.teams.first(where: { $0.id == teamID }) {
+                let saved = team.fairPlayConfig.limited(toInnings: team.gameInningCount)
+                rulesEnabled = saved.hasRuleOn
+                config = saved.resumed()
+                loaded = edited
             }
         }
     }
@@ -204,9 +222,18 @@ struct FairPlayRulesView: View {
 
     // MARK: - Save
 
+    private var edited: FairPlayConfig { rulesEnabled ? config : config.paused() }
+
     private func save() {
-        store.updateFairPlayConfig(rulesEnabled ? config : config.paused(), for: teamID)
+        store.updateFairPlayConfig(edited, for: teamID)
         dismiss()
+    }
+
+    /// The edit so far. `loaded` is nil until the team has been read.
+    private func commit() {
+        guard let loaded, edited != loaded else { return }
+        self.loaded = edited
+        store.updateFairPlayConfig(edited, for: teamID)
     }
 }
 
