@@ -42,13 +42,21 @@ struct iPadDashboardView: View {
     @State private var showingScheduleImport = false
     @State private var scheduleImportToast: String? = nil
 
+    /// True when the window is too narrow for all three columns. The roster and
+    /// fair play columns are fixed widths, so below this the detail pane would
+    /// be squeezed until its text broke mid-word. Every iPad in landscape is
+    /// wider than this, and none is in portrait.
+    @State private var hidesFairPlayRail = false
+    private static let threeColumnWidth: CGFloat = 1050
+
     var body: some View {
         VStack(spacing: 0) {
             iPadNavBar(
                 selectedTab: $selectedTab,
                 showingArchive: $showingArchive,
                 showingScheduleImport: $showingScheduleImport,
-                scheduleImportToast: $scheduleImportToast
+                scheduleImportToast: $scheduleImportToast,
+                hidesFairPlayRail: hidesFairPlayRail
             )
 
             Divider()
@@ -66,10 +74,16 @@ struct iPadDashboardView: View {
                     showingArchive: $showingArchive
                 )
 
-                Divider()
+                if !hidesFairPlayRail {
+                    Divider()
 
-                FairPlayRailView()
+                    FairPlayRailView()
+                        .frame(width: 280)
+                }
             }
+        }
+        .onGeometryChange(for: Bool.self) { $0.size.width < Self.threeColumnWidth } action: {
+            hidesFairPlayRail = $0
         }
         .background(Color(.systemBackground))
         // Schedule import sheet — presented from here so it covers the full screen
@@ -147,6 +161,8 @@ private struct iPadNavBar: View {
     @Binding var showingArchive: Bool
     @Binding var showingScheduleImport: Bool
     @Binding var scheduleImportToast: String?
+    /// The rail has no room, so its button goes here instead.
+    let hidesFairPlayRail: Bool
 
     @State private var showingAddTeam = false
     @Environment(SettingsPresenter.self) private var settings
@@ -209,6 +225,7 @@ private struct iPadNavBar: View {
                 HStack(spacing: 4) {
                     Text(store.teamName.isEmpty ? "My Team" : store.teamName)
                         .font(.headline)
+                        .lineLimit(hidesFairPlayRail ? 1 : nil)
                     Image(systemName: "chevron.down")
                         .font(.caption.bold())
                         .foregroundColor(.secondary)
@@ -235,11 +252,15 @@ private struct iPadNavBar: View {
                     .foregroundColor(.secondary)
             }
             .font(.subheadline)
+            .lineLimit(hidesFairPlayRail ? 1 : nil)
 
             Spacer()
 
-            // Violation indicator — visual only; details live in the always-on Fair Play rail
-            if violationCount > 0 {
+            // Violation indicator. Visual only while the Fair Play rail is on
+            // screen; without the rail it's the button that opens it.
+            if hidesFairPlayRail {
+                FairPlayRailButton()
+            } else if violationCount > 0 {
                 HStack(spacing: 4) {
                     Image(systemName: "exclamationmark.triangle.fill")
                         .font(.caption.bold())
@@ -328,6 +349,9 @@ private struct iPadNavBar: View {
         }
         .padding(.horizontal, 20)
         .padding(.vertical, 10)
+        // In a resizable window the close and resize controls sit in this
+        // corner, on top of the team name. Full screen has none, so no offset.
+        .containerCornerOffset(.leading, sizeToFit: true)
         .background(Color(.systemBackground))
         .sheet(isPresented: $showingAddTeam) {
             TeamFormView()
@@ -340,8 +364,48 @@ private struct iPadNavBar: View {
 
 // MARK: - Fair Play Rail
 
+/// Stands in for the rail when the window is too narrow for it: the same status
+/// at a glance, and the whole rail one tap away.
+private struct FairPlayRailButton: View {
+    @EnvironmentObject var store: LineupStore
+    @State private var showingRail = false
+
+    var body: some View {
+        let summary = DuoFairPlaySummary(store: store)
+        let hasIssues = summary.hasAnyAssignments && summary.issueCount > 0
+        let tint: Color = hasIssues ? .orange : .green
+
+        Button {
+            showingRail = true
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: hasIssues ? "exclamationmark.triangle.fill" : "checkmark.shield.fill")
+                Text(hasIssues ? "\(summary.issueCount)" : "Fair play")
+            }
+            .font(.caption.bold())
+            .foregroundColor(tint)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
+            .background(tint.opacity(0.12))
+            .clipShape(Capsule())
+            .fixedSize()
+        }
+        .accessibilityLabel(hasIssues
+            ? "Fair play, \(summary.issueCount) \(summary.issueCount == 1 ? "issue" : "issues")"
+            : "Fair play, all clear")
+        .popover(isPresented: $showingRail) {
+            FairPlayRailView(inPopover: true)
+                .frame(width: 320, height: 560)
+                .environmentObject(store)
+        }
+        .tourTip(Tour.positions.currentTip as? PositionsWarningsTip, arrowEdge: .top)
+    }
+}
+
 private struct FairPlayRailView: View {
     @EnvironmentObject var store: LineupStore
+    /// The button that opened it carries the tour tip.
+    var inPopover = false
 
     private var activePlayers: [Player] {
         store.lineup.activePlayers(from: store.players)
@@ -448,7 +512,8 @@ private struct FairPlayRailView: View {
                 violationCount: violationCount,
                 hasAnyAssignments: hasAnyAssignments
             )
-            .tourTip(Tour.positions.currentTip as? PositionsWarningsTip, arrowEdge: .top)
+            .tourTip(Tour.positions.currentTip as? PositionsWarningsTip, arrowEdge: .top,
+                     enabled: !inPopover)
             .padding(.horizontal, 16)
             .padding(.bottom, 12)
 
@@ -499,7 +564,6 @@ private struct FairPlayRailView: View {
                 }
             }
         }
-        .frame(width: 280)
         .background(Color(.systemBackground))
     }
 }
@@ -1493,50 +1557,76 @@ struct iPadPositionsPane: View {
 
     // MARK: - By Position (position × inning matrix)
 
-    private let matrixLabelWidth: CGFloat = 152
     private let matrixGap: CGFloat = 7
 
-    private func matrixColumnWidth(availableWidth: CGFloat) -> CGFloat {
-        let remaining = availableWidth - paneHorizontalPadding * 2 - matrixLabelWidth
-            - matrixGap * CGFloat(inningCount)
-        return max(56, remaining / CGFloat(inningCount))
+    /// How the matrix fits the pane. When the position names would push innings
+    /// off the edge it keeps only their badges, and if that still isn't enough
+    /// (extra innings, a very narrow window) the grid scrolls sideways.
+    private struct MatrixLayout {
+        var labelWidth: CGFloat = 152
+        var colWidth: CGFloat
+        var badgesOnly = false
+        var scrolls = false
+    }
+
+    private func matrixLayout(availableWidth: CGFloat) -> MatrixLayout {
+        let innings = CGFloat(max(1, inningCount))
+        func columnWidth(label: CGFloat) -> CGFloat {
+            (availableWidth - paneHorizontalPadding * 2 - label - matrixGap * innings) / innings
+        }
+        let full = columnWidth(label: 152)
+        // A point or two under 56 is an 11-inch iPad in landscape, which has
+        // always shown the names.
+        if full >= 54 { return MatrixLayout(colWidth: max(56, full)) }
+        let compact = columnWidth(label: 40)
+        return MatrixLayout(labelWidth: 40, colWidth: max(46, compact), badgesOnly: true, scrolls: compact < 46)
     }
 
     @ViewBuilder
     private func byPositionMatrix(availableWidth: CGFloat) -> some View {
-        let colWidth = matrixColumnWidth(availableWidth: availableWidth)
+        let layout = matrixLayout(availableWidth: availableWidth)
 
+        VStack(alignment: .leading, spacing: 0) {
+            if layout.scrolls {
+                ScrollView(.horizontal) { matrixGrid(layout) }
+            } else {
+                matrixGrid(layout)
+            }
+
+            matrixFairPlayFooter
+                .padding(.top, 18)
+        }
+    }
+
+    private func matrixGrid(_ layout: MatrixLayout) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             // Header row
             HStack(spacing: matrixGap) {
-                Text("Position")
+                Text(layout.badgesOnly ? "" : "Position")
                     .font(.system(size: 12))
                     .foregroundColor(.secondary)
-                    .frame(width: matrixLabelWidth, alignment: .leading)
+                    .frame(width: layout.labelWidth, alignment: .leading)
                 ForEach(0..<inningCount, id: \.self) { i in
                     Text("Inn \(i + 1)")
                         .font(.system(size: 13, weight: .medium))
                         .foregroundColor(.secondary)
-                        .frame(width: colWidth)
+                        .frame(width: layout.colWidth)
                 }
             }
             .padding(.bottom, 4)
 
             matrixGroupHeader("Infield", color: .blue)
             ForEach(activePositions.filter { $0.isInfield }, id: \.self) { pos in
-                matrixRow(pos, colWidth: colWidth)
+                matrixRow(pos, layout: layout)
             }
 
             matrixGroupHeader("Outfield", color: .green)
             ForEach(activePositions.filter { $0.isOutfield }, id: \.self) { pos in
-                matrixRow(pos, colWidth: colWidth)
+                matrixRow(pos, layout: layout)
             }
 
             matrixGroupHeader("Bench", color: Color(.systemGray2))
-            benchMatrixRow(colWidth: colWidth)
-
-            matrixFairPlayFooter
-                .padding(.top, 18)
+            benchMatrixRow(layout)
         }
     }
 
@@ -1555,7 +1645,7 @@ struct iPadPositionsPane: View {
         .padding(.leading, 2)
     }
 
-    private func matrixRow(_ pos: FieldPosition, colWidth: CGFloat) -> some View {
+    private func matrixRow(_ pos: FieldPosition, layout: MatrixLayout) -> some View {
         HStack(spacing: matrixGap) {
             HStack(spacing: 8) {
                 Text(pos.rawValue)
@@ -1565,22 +1655,25 @@ struct iPadPositionsPane: View {
                     .frame(minWidth: 32, minHeight: 22)
                     .background(pos.badgeColor)
                     .cornerRadius(6)
-                Text(pos.displayName)
-                    .font(.system(size: 12.5))
-                    .foregroundColor(.secondary)
-                    .lineLimit(1)
+                    .accessibilityLabel(layout.badgesOnly ? pos.displayName : pos.rawValue)
+                if !layout.badgesOnly {
+                    Text(pos.displayName)
+                        .font(.system(size: 12.5))
+                        .foregroundColor(.secondary)
+                        .lineLimit(1)
+                }
                 Spacer(minLength: 0)
             }
-            .frame(width: matrixLabelWidth, alignment: .leading)
+            .frame(width: layout.labelWidth, alignment: .leading)
 
             ForEach(0..<inningCount, id: \.self) { inning in
-                matrixCell(pos, inning: inning, colWidth: colWidth)
+                matrixCell(pos, inning: inning, layout: layout)
             }
         }
         .padding(.bottom, matrixGap)
     }
 
-    private func matrixCell(_ pos: FieldPosition, inning: Int, colWidth: CGFloat) -> some View {
+    private func matrixCell(_ pos: FieldPosition, inning: Int, layout: MatrixLayout) -> some View {
         let player = store.lineup.innings[inning].player(at: pos, in: store.players)
         let tint: Color = pos.isOutfield ? Color.green.opacity(0.13) : Color.blue.opacity(0.12)
 
@@ -1594,14 +1687,15 @@ struct iPadPositionsPane: View {
                         .font(.system(size: 14, weight: .semibold))
                         .foregroundColor(.primary)
                         .lineLimit(1)
+                        .minimumScaleFactor(layout.badgesOnly ? 0.75 : 1)
                 } else {
                     Text("+")
                         .font(.system(size: 20, weight: .light))
                         .foregroundColor(Color(.systemGray3))
                 }
             }
-            .padding(.horizontal, 6)
-            .frame(width: colWidth, height: 40)
+            .padding(.horizontal, layout.badgesOnly ? 3 : 6)
+            .frame(width: layout.colWidth, height: 40)
             .background(player != nil ? tint : Color(.systemBackground))
             .cornerRadius(9)
             .overlay {
@@ -1617,10 +1711,10 @@ struct iPadPositionsPane: View {
     }
 
     /// One gray well per inning holding a chip for each benched player.
-    private func benchMatrixRow(colWidth: CGFloat) -> some View {
+    private func benchMatrixRow(_ layout: MatrixLayout) -> some View {
         HStack(alignment: .top, spacing: matrixGap) {
             Color.clear
-                .frame(width: matrixLabelWidth, height: 1)
+                .frame(width: layout.labelWidth, height: 1)
 
             ForEach(0..<inningCount, id: \.self) { inning in
                 let benched = displayPlayers.filter {
@@ -1647,7 +1741,7 @@ struct iPadPositionsPane: View {
                     }
                 }
                 .padding(5)
-                .frame(width: colWidth, alignment: .top)
+                .frame(width: layout.colWidth, alignment: .top)
                 .frame(minHeight: 44, alignment: .top)
                 .background(Color(.systemGray6))
                 .cornerRadius(9)
