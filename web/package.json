@@ -39,6 +39,7 @@
     "react-dom": "19.2.3",
     "react-native": "0.86.3",
     "react-native-gesture-handler": "~2.32.0",
+    "react-native-purchases": "11.1.1",
     "react-native-reanimated": "4.5.1",
     "react-native-safe-area-context": "~5.7.0",
     "react-native-screens": "~4.26.0",
@@ -70,6 +71,7 @@
     "test": "TZ=America/Los_Angeles jest",
     "build:web": "expo export -p web",
     "build:android": "expo export -p android --output-dir dist-android",
+    "release:android": "node scripts/release-android.mjs",
     "test:db": "TZ=America/Los_Angeles node --import tsx --test --test-reporter=spec \"supabase/tests/*.test.mjs\" \"supabase/tests/*.test.ts\""
   },
   "private": true,

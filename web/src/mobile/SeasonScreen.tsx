@@ -22,7 +22,7 @@ import { badgeColor, C } from '@/workbench/theme';
 
 import { ReadyToArchive } from './ArchiveReminder';
 import { ArchiveForm, NotesForm, PitchCountsForm } from './GameForms';
-import { Line, Pill, Section, Segmented, useCanSave } from './parts';
+import { Line, Pill, Section, SeePro, Segmented, useCanSave } from './parts';
 import { Screen } from './Screen';
 import { SaveTemplateForm, SaveTemplateRow } from './Templates';
 
@@ -54,6 +54,7 @@ function History({ gateOf, ready }: { gateOf(f: ProFeature): GateState; ready: R
       <Screen title="History">
         {ready}
         <Notice>{`Season history is part of Pro. ${n ? `You have ${plural(n, 'archived game')}, and ${n === 1 ? "it's" : "they're"} kept.` : 'Archiving a game is free, and every game you archive is kept.'}`}</Notice>
+        <SeePro feature="game_history" />
       </Screen>
     );
   }

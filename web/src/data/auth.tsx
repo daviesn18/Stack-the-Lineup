@@ -7,6 +7,7 @@ import { Platform } from 'react-native';
 
 import { setAnalyticsUser, signal } from './analytics';
 import { erase, readList, writeList } from './phoneCopy';
+import { boughtHere, useProVersion } from './proChanges';
 import { forgetPush } from './push';
 import { arrivedVia, storedSession, supabase } from './supabase';
 
@@ -80,12 +81,12 @@ export async function deleteAccount(): Promise<string | null> {
 
 /**
  * Pro, from the entitlements row the database creates for every account.
- * Coaches can read it but never write it; during the pilot Nick sets it in the
- * dashboard, later a RevenueCat webhook does.
+ * Coaches can read it but never write it; RevenueCat's webhook does.
  */
 export function useIsPro(): boolean | undefined {
   const { session } = useAuth();
   const userId = session?.user.id;
+  const version = useProVersion();
   const [loaded, setLoaded] = useState<{ userId: string; isPro: boolean } | null>(null);
   useEffect(() => {
     if (!userId) return;
@@ -101,7 +102,8 @@ export function useIsPro(): boolean | undefined {
       setLoaded({ userId, isPro: !!data?.is_pro && !expired });
     });
     return () => { live = false; };
-  }, [userId]);
+  }, [userId, version]);
+  if (boughtHere(userId)) return true;
   // Only trust a result loaded for the user who is signed in now.
   return userId && loaded?.userId === userId ? loaded.isPro : undefined;
 }

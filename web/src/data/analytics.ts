@@ -13,6 +13,8 @@
 //   * Development builds and tests send nothing (as the iOS simulator sends
 //     nothing). A production build on any host other than the live ones (a
 //     workers.dev preview, a local export) sends in TelemetryDeck's Test Mode.
+//   * The Android app has no host. It sends real data only when built for
+//     Google Play (play.env), and in Test Mode otherwise.
 //
 // Analytics must never break the app: every failure (an ad blocker, no
 // network, no crypto) is swallowed.
@@ -22,7 +24,6 @@ import { Platform } from 'react-native';
 
 const APP_ID = 'F6A09F00-2EFC-4DAD-9137-3350F267E78A';   // same app as iOS (LineupBuilderApp.swift)
 const LIVE_HOSTS = ['app.stackthelineup.com'];
-/** The Android app has no host, so until it launches everything it sends is Test Mode. */
 const PLATFORM = Platform.OS === 'android' ? 'android' : 'web';
 
 export type SignalParameters = Record<string, string | number | boolean>;
@@ -37,7 +38,10 @@ let lastTeamId: string | null = null;
 /** False in development and tests, and wherever the SDK can't hash (no SubtleCrypto). */
 const enabled = () => !__DEV__ && typeof globalThis.crypto?.subtle?.digest === 'function';
 
-/** Test Mode unless the page is served from a live host. */
+/** Android: Test Mode unless this was built for Google Play. Only play.env sets EXPO_PUBLIC_ANDROID_BUILD. */
+export const isTestBuild = (build: string | undefined) => !build;
+
+/** Web: Test Mode unless the page is served from a live host. */
 export const isTestHost = (hostname: string | undefined) => !hostname || !LIVE_HOSTS.includes(hostname);
 
 /** The signed-in coach, or null when signed out. Starts a new session when the coach changes. */
@@ -51,7 +55,7 @@ export function setAnalyticsUser(userId: string | null) {
   try {
     client = new TelemetryDeck({
       appID: APP_ID, clientUser: userId,
-      testMode: isTestHost(globalThis.location?.hostname),
+      testMode: Platform.OS === 'android' ? isTestBuild(process.env.EXPO_PUBLIC_ANDROID_BUILD) : isTestHost(globalThis.location?.hostname),
     });
   } catch {
     return;

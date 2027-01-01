@@ -13,7 +13,7 @@ import type { GateState, ProFeature } from '@/workbench/proGate';
 import { useWorkbench } from '@/workbench/state';
 import { badgeColor, TIER_STYLE } from '@/workbench/theme';
 
-import { Form, Line, Section, Segmented, useCanSave } from './parts';
+import { Form, Line, Section, SeePro, Segmented, useCanSave } from './parts';
 
 const TIERS: [PositionPreferenceTier | undefined, string][] = [
   ['Strength', 'Strength'], ['Capable', 'Capable'], [undefined, 'No pref'], ['Emergency', 'Emerg.'], ['Never', 'Never'],
@@ -94,7 +94,10 @@ export function PlayerForm({ player, gateOf, onClose }: { player?: Player; gateO
 
       {prefsOn === 'locked' && (
         <Section title="Positions and hitting">
-          <Line first><Text style={{ flex: 1, color: c.muted, fontSize: 15 }}>Position preferences and hitting archetypes are part of Pro. Anything already set is kept.</Text></Line>
+          <Line first><View style={{ flex: 1 }}>
+            <Text style={{ color: c.muted, fontSize: 15 }}>Position preferences and hitting archetypes are part of Pro. Anything already set is kept.</Text>
+            <SeePro feature="player_preferences" />
+          </View></Line>
         </Section>
       )}
       {prefsOn === 'open' && (

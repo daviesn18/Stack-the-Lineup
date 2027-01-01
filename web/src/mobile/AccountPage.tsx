@@ -8,17 +8,19 @@ import { ActivityIndicator, Alert, View } from 'react-native';
 
 import { accountTitle, signInMethods } from '@/data/accountLabel';
 import { signOutHere, useAuth } from '@/data/auth';
-import { billingFor, keepsCharging, readAccountPro, subscriptionWords, type AccountPro } from '@/data/billing';
+import { androidSubscriptionWords, billingFor, keepsCharging, readAccountPro, type AccountPro } from '@/data/billing';
 import { usesApple } from '@/data/deleteAccount';
 import { deleteOnPhone } from '@/data/deleteOnPhone';
 import { hasUnsaved } from '@/data/lineupSync';
 import { copiedTeams, readTeam } from '@/data/phoneCopy';
+import { playAvailable } from '@/data/playBilling';
+import { useProVersion } from '@/data/proChanges';
 import { Button, Field, Notice, usePalette } from '@/ui/kit';
 import { Text } from '@/ui/text';
 
 import { openLink } from './appLinks';
 import { plainError } from './connection';
-import { Body, Line, Section, useBusy } from './parts';
+import { Body, Line, proOnly, Section, useBusy } from './parts';
 import { Group, NavRow, Pane, useSettingsNav } from './settingsFrame';
 
 /** Signing out erases the phone's copy, so say so first when it holds changes nobody else has. */
@@ -36,12 +38,13 @@ function confirmSignOut(userId: string | undefined) {
 /** Who's signed in, and their subscription: undefined until it's known, null when it couldn't be read. */
 function useAccount() {
   const { session } = useAuth();
+  const version = useProVersion();
   const [pro, setPro] = useState<AccountPro | null | undefined>(undefined);
   useEffect(() => {
     let live = true;
     void readAccountPro().then((p) => { if (live) setPro(p); }, () => { if (live) setPro(null); });
     return () => { live = false; };
-  }, []);
+  }, [version]);
   const user = session?.user;
   return { user, who: accountTitle(user?.email, user?.user_metadata?.full_name), billing: pro && billingFor(pro), loading: pro === undefined };
 }
@@ -50,8 +53,8 @@ export function AccountPage() {
   const c = usePalette();
   const nav = useSettingsNav();
   const { user, who, billing, loading } = useAccount();
-  const words = billing?.kind === 'free' ? { label: 'Free', help: "Pro isn't sold in the Android app yet." } : billing && subscriptionWords(billing);
-  const manage = billing && (billing.kind === 'web' || billing.kind === 'other') ? billing.manageUrl : null;
+  const words = billing && androidSubscriptionWords(billing, playAvailable);
+  const manage = words?.manageUrl;
   const methods = signInMethods(user?.app_metadata);
 
   return (
@@ -75,6 +78,7 @@ export function AccountPage() {
             </View>
           )}
         </Line>
+        {billing?.kind === 'free' && playAvailable && <NavRow title="See what's in Pro" color={c.accent} chevron={false} onPress={() => proOnly('account')} />}
         {manage && <NavRow title="Manage subscription" color={c.accent} chevron={false} onPress={() => openLink(manage)} />}
       </Section>
       {user && (

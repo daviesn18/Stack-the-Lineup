@@ -1,5 +1,5 @@
-// Pro on Android: read from the account, as everywhere else. There's nothing
-// to buy here yet; Play billing comes with the launch work.
+// Pro on Android: read from the account, as everywhere else. It's bought in
+// Paywall.tsx.
 
 import { useIsPro } from '@/data/auth';
 import { gate, type GateContext, type GateState, type ProFeature } from '@/workbench/proGate';

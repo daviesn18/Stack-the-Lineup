@@ -1,0 +1,114 @@
+diff --git a/delete-account.html b/delete-account.html
+index 80beb1b..cc43a70 100644
+--- a/delete-account.html
++++ b/delete-account.html
+@@ -67,9 +67,10 @@
+   <p>Deleting your account doesn't cancel a Pro subscription. If you pay for Pro, cancel it before you delete, or you'll keep being charged.</p>
+   <ul>
+     <li><strong>Bought on iPhone or iPad:</strong> open the Settings app, tap your name, then Subscriptions.</li>
++    <li><strong>Bought on Android:</strong> go to <a href="https://play.google.com/store/account/subscriptions">play.google.com/store/account/subscriptions</a>, choose Stack the Lineup, then cancel. Uninstalling the app doesn't cancel it.</li>
+     <li><strong>Bought on the web:</strong> sign in at <a href="https://app.stackthelineup.com">app.stackthelineup.com</a>, choose Account, then Manage.</li>
+   </ul>
+-  <p>Can't get in to cancel, or already deleted the account? Email <a href="mailto:support@stackthelineup.com">support@stackthelineup.com</a>. We can sort out a web subscription for you. Only you can cancel one billed by Apple.</p>
++  <p>Can't get in to cancel, or already deleted the account? Email <a href="mailto:support@stackthelineup.com">support@stackthelineup.com</a>. We can sort out a web subscription for you. Only you can cancel one billed by Apple. You can cancel one billed by Google Play yourself too, even after the account is deleted.</p>
+ 
+   <h2 id="steps" style="scroll-margin-top:84px">Delete it yourself</h2>
+   <h3>Android</h3>
+@@ -91,7 +92,7 @@
+   <ul>
+     <li><strong>Teams outside the account.</strong> Teams saved only on your iPhone or iPad, or in your own iCloud, aren't part of the account. Delete those in the app. If you moved a team from iCloud into your account, the older copy can stay in your iCloud for 90 days or more after the move.</li>
+     <li><strong>Your name on another coach's team.</strong> If you archived games for a team someone else owns, your name stays on those games as part of their history. The rosters and lineups you worked on there stay too.</li>
+-    <li><strong>Purchase records.</strong> If you bought Pro, Apple or Stripe keeps a record of the payment, and so does RevenueCat, which tracks subscriptions for us. We need these for refunds, taxes and accounting.</li>
++    <li><strong>Purchase records.</strong> If you bought Pro, Apple, Google or Stripe keeps a record of the payment, and so does RevenueCat, which tracks subscriptions for us. We need these for refunds, taxes and accounting.</li>
+     <li><strong>Usage counts.</strong> Our analytics keep events such as "PDF exported" under a scrambled ID. They don't include your name, your email or anything about your players.</li>
+     <li><strong>Emails you sent us.</strong> We keep support emails so we can follow up. Ask and we'll delete them.</li>
+     <li><strong>Backups and server logs.</strong> These can hold traces of an account for a short time after it's deleted, then they expire.</li>
+diff --git a/privacy.html b/privacy.html
+index 0395398..c2e850a 100644
+--- a/privacy.html
++++ b/privacy.html
+@@ -109,12 +109,13 @@
+   <p>For a team in an account, the calendar link and the imported games (date, opponent, and location) are stored with the team on our servers. For other teams, they are stored on your device and within your own iCloud account. Any information you retrieve in this manner is subject to that provider's own privacy policy.</p>
+ 
+   <h2>9. Purchases</h2>
+-  <p>Stack the Lineup Pro is sold through Apple's App Store and on the web at app.stackthelineup.com. Coaches who purchased Pro as a one-time purchase, before the subscription model, keep that access.</p>
++  <p>Stack the Lineup Pro is sold through Apple's App Store, through Google Play, and on the web at app.stackthelineup.com. Coaches who purchased Pro as a one-time purchase, before the subscription model, keep that access.</p>
+   <ul>
+     <li><strong>App Store purchases</strong> are processed by Apple.</li>
++    <li><strong>Google Play purchases</strong> are processed by Google.</li>
+     <li><strong>Web purchases</strong> are processed by Stripe through a checkout provided by RevenueCat. We provide them with your account ID and email address, and you provide your payment details, including any location needed to calculate tax, in the checkout itself.</li>
+   </ul>
+-  <p>We do not receive or store your full card number. We use RevenueCat to keep track of Pro purchases from both places, so that Pro bought in one works in the other. RevenueCat receives purchase information, such as the product, dates, and status, together with your account ID or, if you are not signed in, an identifier that does not name you. The handling of payment information is governed by the privacy policies of Apple, <a href="https://stripe.com/privacy">Stripe</a>, and <a href="https://www.revenuecat.com/privacy">RevenueCat</a>.</p>
++  <p>We do not receive or store your full card number. We use RevenueCat to keep track of Pro purchases from all of these places, so that Pro bought in one works in the others when you sign in to the same account. RevenueCat receives purchase information, such as the product, dates, and status, together with your account ID or, if you are not signed in, an identifier that does not name you. The handling of payment information is governed by the privacy policies of Apple, <a href="https://policies.google.com/privacy">Google</a>, <a href="https://stripe.com/privacy">Stripe</a>, and <a href="https://www.revenuecat.com/privacy">RevenueCat</a>.</p>
+ 
+   <h2>10. Children's Privacy</h2>
+   <p>Stack the Lineup is designed for use by coaches, who are adults, and the Service is not directed to children. We do not knowingly collect personal information directly from children.</p>
+@@ -127,7 +128,7 @@
+     <li><strong>Apple Inc.:</strong> app distribution, in-app purchases, iCloud storage and sharing, Sign in with Apple, and push notification delivery;</li>
+     <li><strong>Supabase, Inc.:</strong> account sign-in and the database that stores accounts and their teams;</li>
+     <li><strong>Cloudflare, Inc.:</strong> hosting for this website, the web application, and the server that delivers push notifications;</li>
+-    <li><strong>Google LLC:</strong> Google sign-in, if you choose it, and, on Android, app distribution and push notification delivery;</li>
++    <li><strong>Google LLC:</strong> Google sign-in, if you choose it, and, on Android, app distribution, in-app purchases, and push notification delivery;</li>
+     <li><strong>RevenueCat, Inc.</strong> and <strong>Stripe, Inc.:</strong> purchases, as described in Section 9;</li>
+     <li><strong>Resend:</strong> delivery of account emails, such as confirmations and password resets; and</li>
+     <li><strong>TelemetryDeck:</strong> product analytics, as described in Section 6.</li>
+@@ -156,7 +157,7 @@
+   </ul>
+ 
+   <h2>14. Your Choices and Controls</h2>
+-  <p>For teams outside an account, deleting a player, team, or game removes the corresponding data from your device and your iCloud storage. For teams in an account, deletion works as described in Sections 12 and 13, and deleting the App from a device does not delete your account. Ending a Shared Team removes other coaches' access to that team. Disabling notifications in your device settings stops the notification messages described in Section 5. Restoring an App Store purchase on a new device restores Pro access only; your roster data comes from your account or your iCloud account.</p>
++  <p>For teams outside an account, deleting a player, team, or game removes the corresponding data from your device and your iCloud storage. For teams in an account, deletion works as described in Sections 12 and 13, and deleting the App from a device does not delete your account. Ending a Shared Team removes other coaches' access to that team. Disabling notifications in your device settings stops the notification messages described in Section 5. Restoring an App Store or Google Play purchase on a new device restores Pro access only; your roster data comes from your account or your iCloud account.</p>
+   <p>If you reside in a jurisdiction that provides rights of access, correction, deletion, or portability with respect to personal information (including the European Union, the United Kingdom, or California), you may exercise those rights by contacting us at the email address in Section 16. Data stored only on your device and in your iCloud account is already within your direct control, and we are unable to retrieve it for you.</p>
+ 
+   <h2>15. Changes to This Policy</h2>
+diff --git a/support.html b/support.html
+index aee19c7..880a382 100644
+--- a/support.html
++++ b/support.html
+@@ -79,13 +79,14 @@
+   <h3>Restore a purchase</h3>
+   <p>Pro bought on iPhone or iPad is tied to your Apple Account. If you reinstall the app or set up a new device, use the restore option on the Pro screen to get Pro back at no charge. This works for the annual subscription and for the earlier one-time unlock, which still includes full Pro access at no additional cost.</p>
+   <p>Pro bought on the web is tied to your Stack the Lineup account. Sign in at <a href="https://app.stackthelineup.com">app.stackthelineup.com</a> with the same account and it's there, with nothing to restore. To use one Pro on both, sign in to that account on your iPhone or iPad too. That needs version 4.0 or later of the app.</p>
+-  <p>Pro isn't sold in the Android app. Buy it on the web with the same account, and it works on your Android phone too.</p>
++  <p>Pro bought on Android is tied to your Stack the Lineup account too. Sign in with the same account on any device and it's there. If Pro is missing on your Android phone, open the Pro screen and tap Restore purchase.</p>
+   <h3>Manage or cancel your subscription</h3>
+   <p><strong>Bought on iPhone or iPad:</strong> open the Settings app, tap your name at the top, then tap Subscriptions. From there you can cancel or change your Stack the Lineup subscription at any time.</p>
++  <p><strong>Bought on Android:</strong> go to <a href="https://play.google.com/store/account/subscriptions">play.google.com/store/account/subscriptions</a>, choose Stack the Lineup, then cancel. Uninstalling the app doesn't cancel it.</p>
+   <p><strong>Bought on the web:</strong> sign in at <a href="https://app.stackthelineup.com">app.stackthelineup.com</a>, choose Account, then Manage. You can cancel or change your card there.</p>
+-  <p>Either way, canceling stops future renewals and you keep Pro until the end of the period you have already paid for.</p>
++  <p>Wherever you bought it, canceling stops future renewals and you keep Pro until the end of the period you have already paid for.</p>
+   <h3>Refunds</h3>
+-  <p>Purchases and refunds for the App Store are handled by Apple. To request a refund, visit reportaproblem.apple.com and sign in with your Apple ID. If you bought Pro on the web, email <a href="mailto:support@stackthelineup.com">support@stackthelineup.com</a>.</p>
++  <p>Purchases and refunds for the App Store are handled by Apple. To request a refund, visit reportaproblem.apple.com and sign in with your Apple ID. If you bought Pro on Android, you can ask Google Play for a refund within 48 hours. After that, or if you bought Pro on the web, email <a href="mailto:support@stackthelineup.com">support@stackthelineup.com</a>.</p>
+ 
+   <h2>Your account</h2>
+   <h3>Delete your account</h3>
+diff --git a/terms.html b/terms.html
+index 504bffe..eb0eeaa 100644
+--- a/terms.html
++++ b/terms.html
+@@ -74,7 +74,7 @@
+   </ul>
+ 
+   <h2>5. Subscription and Billing Terms</h2>
+-  <p>Certain features of the Service require a Stack the Lineup Pro subscription ("Pro"). Pro is offered through Apple's App Store and on the web at app.stackthelineup.com as an auto-renewing annual subscription and may include a free trial for new subscribers. Your subscription is billed by the place where you purchased it.</p>
++  <p>Certain features of the Service require a Stack the Lineup Pro subscription ("Pro"). Pro is offered through Apple's App Store, through Google Play, and on the web at app.stackthelineup.com as an auto-renewing annual subscription and may include a free trial for new subscribers. Your subscription is billed by the place where you purchased it.</p>
+   <p>The following terms apply to subscriptions purchased through the App Store:</p>
+   <ul>
+     <li>Payment will be charged to your Apple Account at the time of purchase confirmation, or, if a free trial applies, at the conclusion of the trial period.</li>
+@@ -84,6 +84,15 @@
+     <li>Current pricing is displayed in the App prior to purchase. If pricing changes, Apple will provide notice and, where required, request your confirmation before the change takes effect.</li>
+     <li>Refunds are administered exclusively by Apple in accordance with the App Store's terms and are not handled by us. Refund requests should be directed to Apple.</li>
+   </ul>
++  <p>The following terms apply to subscriptions purchased through Google Play:</p>
++  <ul>
++    <li>Payment will be charged to your Google Play account when you confirm the purchase, or, if a free trial applies, at the conclusion of the trial period.</li>
++    <li>Your subscription renews automatically each year, and your Google Play account will be charged at the start of each new period, unless you cancel before then.</li>
++    <li>You may manage or cancel your subscription at any time in Google Play, at <a href="https://play.google.com/store/account/subscriptions">play.google.com/store/account/subscriptions</a>. Cancellation prevents future renewals, and you keep Pro until the end of the period you have paid for. Uninstalling the App does not cancel your subscription.</li>
++    <li>If you cancel during a free trial, you will not be charged.</li>
++    <li>Current pricing is displayed in the App prior to purchase. If pricing changes, Google Play will provide notice and, where required, request your confirmation before the change takes effect.</li>
++    <li>Within forty-eight (48) hours of a purchase, you may request a refund from Google Play. After that, refund requests should be directed to us at <a href="mailto:support@stackthelineup.com">support@stackthelineup.com</a>. Except where the law requires it, we do not refund the unused portion of a period.</li>
++  </ul>
+   <p>The following terms apply to subscriptions purchased on the web:</p>
+   <ul>
+     <li>Payment is processed by Stripe through a checkout provided by RevenueCat. Your payment method will be charged when you confirm the purchase, or, if a free trial applies, at the conclusion of the trial period.</li>

@@ -11,6 +11,7 @@ import { useAuth, useIsPro } from '@/data/auth';
 import { signal } from '@/data/analytics';
 import { teamToAutoOpen } from '@/data/landing';
 import { handOffInvite, inviteFromAccount, takeInvite } from '@/data/pendingInvite';
+import { forgetUpgrade, waitingUpgrade } from '@/data/pendingUpgrade';
 import { importTeam, listTeams, previewImport, type ImportPreview, type TeamSummary } from '@/data/teams';
 
 import { HAIR } from './controls';
@@ -29,19 +30,23 @@ export function TeamsPage() {
   // email sign-up left on the account: finish joining without the link. Read
   // once, so a later focus or session refresh can't fall through to opening a team.
   const [invite] = useState(() => takeInvite() ?? inviteFromAccount(session?.user.user_metadata));
+  // Opened /pro before signing in: back there, unless an invite is waiting.
+  const [upgrade] = useState(waitingUpgrade);
   const [teams, setTeams] = useState<TeamSummary[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
 
   useFocusEffect(useCallback(() => {
+    if (upgrade) forgetUpgrade();
     if (invite) { handOffInvite(invite); router.replace({ pathname: '/join/[token]', params: { token: invite } }); return; }
+    if (upgrade) { router.replace('/pro'); return; }
     listTeams().then((list) => {
       // Signing in with one team goes straight to it; with more, the coach picks.
       const only = teamToAutoOpen(list);
       if (only) router.replace({ pathname: '/team/[id]', params: { id: only.id } });
       else setTeams(list);
     }, (e: Error) => setError(e.message));
-  }, [router, invite]));
+  }, [router, invite, upgrade]));
 
   const open = (id: string) => router.push({ pathname: '/team/[id]', params: { id } });
   const actions = (
@@ -277,10 +282,10 @@ export function AppFrame({ children, width = 1040 }: { children: ReactNode; widt
       <style>{CSS}</style>
       <header style={{ height: 60, background: '#fff', borderBottom: `1px solid ${BORDER}`, padding: '0 24px', display: 'flex', alignItems: 'center', gap: 12, position: 'sticky', top: 0, zIndex: 5 }}>
         <img src="/app-icon.png" alt="" width={28} height={28} style={{ borderRadius: 7 }} />
-        <span style={{ fontSize: 15, fontWeight: 600 }}>Stack the Lineup</span>
-        <span style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 12 }}>
+        <span style={{ fontSize: 15, fontWeight: 600, whiteSpace: 'nowrap' }}>Stack the Lineup</span>
+        <span style={{ marginLeft: 'auto', minWidth: 0, display: 'flex', alignItems: 'center', gap: 12 }}>
           {isPro && <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: '0.06em', color: C.blue, background: 'rgba(0,122,255,0.1)', borderRadius: 999, padding: '3px 8px' }}>PRO</span>}
-          <span style={{ fontSize: 13, color: SUB }}>{email}</span>
+          <span className="ellipsis" style={{ fontSize: 13, color: SUB, minWidth: 0 }}>{email}</span>
           <SecondaryButton icon="gearshape.fill" onClick={() => router.push('/settings')}>Settings</SecondaryButton>
         </span>
       </header>

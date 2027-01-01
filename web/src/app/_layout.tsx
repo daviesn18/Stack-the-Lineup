@@ -5,6 +5,7 @@ import { useEffect } from 'react';
 import { AuthProvider, useAuth } from '@/data/auth';
 import { markLanded, resetLanding } from '@/data/landing';
 import { usePush } from '@/data/push';
+import { Paywall } from '@/mobile/Paywall';
 import { registerPrintouts } from '@/print/openPdf';
 import { Loading } from '@/ui/kit';
 import { FinishDelete } from '@/workbench/FinishDelete';
@@ -16,6 +17,7 @@ export default function RootLayout() {
       <StatusBar style="auto" />
       <Routes />
       <FinishDelete />
+      <Paywall />
     </AuthProvider>
   );
 }
@@ -56,6 +58,8 @@ function Routes() {
       <Stack.Screen name="auth/callback" />
       {/* Invite links (Merge 4): signed out, the page signs the coach in first. */}
       <Stack.Screen name="join/[token]" />
+      {/* The short way to buy Pro on the web: signed out, the page signs the coach in first. */}
+      <Stack.Screen name="pro" />
       {/* Development-only preview on a made-up in-memory team (renders nothing in production). */}
       <Stack.Protected guard={__DEV__}>
         <Stack.Screen name="dev-grid" />

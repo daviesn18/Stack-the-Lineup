@@ -203,7 +203,7 @@ export function Dialog({ title, subtitle, onClose, width = 560, footer, children
   }, [onClose]);
   return (
     <div onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}
-      style={{ position: 'fixed', inset: 0, zIndex: 40, background: 'rgba(0,0,0,0.2)', display: 'grid', placeItems: 'center', padding: 24 }}>
+      style={{ position: 'fixed', inset: 0, zIndex: 40, background: 'rgba(0,0,0,0.2)', display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', placeItems: 'center', padding: 24 }}>
       <div role="dialog" aria-modal aria-label={title} className="pop"
         style={{ width, maxWidth: '100%', maxHeight: 'calc(100vh - 48px)', background: CANVAS, borderRadius: 14, overflow: 'hidden', display: 'flex', flexDirection: 'column', boxShadow: '0 12px 32px rgba(0,0,0,0.2)' }}>
         <header style={{ height: 64, flexShrink: 0, background: '#fff', borderBottom: `1px solid ${BORDER}`, padding: '0 20px', display: 'flex', alignItems: 'center', gap: 12 }}>
@@ -233,7 +233,7 @@ export function Question({ title, action, cancel = 'Cancel', onConfirm, onCancel
   }, [onCancel]);
   return (
     <div onMouseDown={(e) => { if (e.target === e.currentTarget) onCancel(); }}
-      style={{ position: 'fixed', inset: 0, zIndex: 45, background: 'rgba(0,0,0,0.2)', display: 'grid', placeItems: 'center', padding: 16 }}>
+      style={{ position: 'fixed', inset: 0, zIndex: 45, background: 'rgba(0,0,0,0.2)', display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', placeItems: 'center', padding: 16 }}>
       <div role="alertdialog" aria-modal aria-label={title} className="pop"
         style={{ width: 360, maxWidth: '100%', background: '#fff', borderRadius: 14, padding: 20, boxShadow: '0 12px 32px rgba(0,0,0,0.2)' }}>
         <div style={{ fontSize: 15, fontWeight: 600 }}>{title}</div>

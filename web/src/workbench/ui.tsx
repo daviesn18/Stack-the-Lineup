@@ -58,7 +58,7 @@ export function Modal({ title, onClose, children, footer, width = 560 }: {
   }, [onClose]);
   return (
     <div onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}
-      style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.25)', zIndex: 40, display: 'grid', placeItems: 'center', padding: 24 }}>
+      style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.25)', zIndex: 40, display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', placeItems: 'center', padding: 24 }}>
       <div role="dialog" aria-modal aria-label={title} className="pop"
         style={{ width, maxWidth: '100%', maxHeight: 'calc(100vh - 48px)', background: C.grouped, borderRadius: 14, boxShadow: '0 12px 32px rgba(0,0,0,0.2)', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
         <div style={{ padding: '14px 18px', borderBottom: C.hair, background: '#fff', display: 'flex', alignItems: 'center' }}>

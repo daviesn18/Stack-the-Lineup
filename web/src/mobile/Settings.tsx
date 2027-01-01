@@ -22,7 +22,7 @@ import { Text } from '@/ui/text';
 import { useSettingsTeams, type ListedTeam } from '@/workbench/useSettingsTeams';
 
 import { AccountPage, DeleteAccountPage } from './AccountPage';
-import { emailSupport, openLink, SITE, VERSION } from './appLinks';
+import { emailSupport, openLink, policyUrl, VERSION } from './appLinks';
 import { plainError, saveErrorText } from './connection';
 import { NewTeamForm } from './NewTeamForm';
 import { Line, Section, useBusy } from './parts';
@@ -186,8 +186,8 @@ function ListPage({ list, open }: { list: ReturnType<typeof useSettingsTeams>; o
       </Section>
 
       <Section title="About">
-        <NavRow first title="Privacy policy" chevron={false} onPress={() => openLink(`${SITE}/privacy`)} />
-        <NavRow title="Terms of use" chevron={false} onPress={() => openLink(`${SITE}/terms`)} />
+        <NavRow first title="Privacy policy" chevron={false} onPress={() => openLink(policyUrl('privacy'))} />
+        <NavRow title="Terms of use" chevron={false} onPress={() => openLink(policyUrl('terms'))} />
       </Section>
       <Text style={{ color: c.muted, fontSize: 13, textAlign: 'center' }}>Stack the Lineup {VERSION}</Text>
     </Pane>

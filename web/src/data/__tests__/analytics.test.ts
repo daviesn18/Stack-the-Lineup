@@ -29,6 +29,17 @@ function load(dev: boolean, hostname = 'app.stackthelineup.com'): Analytics {
   return require('../analytics');
 }
 
+/** As the Android app: no host, and Platform says android. */
+function loadAndroid(): Analytics {
+  jest.resetModules();
+  g.__DEV__ = false;
+  delete g.location;
+  // eslint-disable-next-line @typescript-eslint/no-require-imports -- the copy analytics.ts is about to load
+  (require('react-native') as typeof import('react-native')).Platform.OS = 'android';
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  return require('../analytics');
+}
+
 beforeEach(() => { sent.length = 0; mockState.failSends = false; });
 afterAll(() => { g.__DEV__ = true; delete g.location; });
 
@@ -77,6 +88,24 @@ describe('analytics', () => {
     expect(a.isTestHost('stack-the-lineup-web.stackthelineup.workers.dev')).toBe(true);
     expect(a.isTestHost('localhost')).toBe(true);
     expect(a.isTestHost(undefined)).toBe(true);
+  });
+
+  it('on Android, uses Test Mode unless it was built for Google Play', () => {
+    const before = process.env.EXPO_PUBLIC_ANDROID_BUILD;
+    const start = (build: string | undefined) => {
+      if (build === undefined) delete process.env.EXPO_PUBLIC_ANDROID_BUILD; else process.env.EXPO_PUBLIC_ANDROID_BUILD = build;
+      sent.length = 0;
+      const a = loadAndroid();
+      a.setAnalyticsUser('coach-1');
+      return sent[0];
+    };
+    try {
+      expect(start(undefined)).toMatchObject({ testMode: true, payload: { platform: 'android' } });
+      expect(start('')).toMatchObject({ testMode: true });
+      expect(start('stl-play-release')).toMatchObject({ testMode: false, payload: { platform: 'android' } });
+    } finally {
+      if (before === undefined) delete process.env.EXPO_PUBLIC_ANDROID_BUILD; else process.env.EXPO_PUBLIC_ANDROID_BUILD = before;
+    }
   });
 
   it('a failed send never throws into the app', async () => {
