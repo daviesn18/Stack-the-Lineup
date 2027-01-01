@@ -2,28 +2,29 @@ import SwiftUI
 
 // MARK: - Fair Play Rules View
 //
-// Per-team fair play rule configuration. Accessed from TeamFormView (Edit Team sheet).
-// Reads the current team's FairPlayConfig on appear, writes back on Save.
-// Organised into four sections matching the FairPlayConfig property groups:
-//   1. Position Restrictions  (noPitcher, noCatcher, outfielderCount)
-//   2. Bench Rules            (noConsecutiveBench, equalBenchTime)
-//   3. Fielding Minimums      (minimumFieldingInnings, minimumInfieldInnings, minimumOutfieldInnings)
-//   4. Battery Restrictions   (catcherToPitcherThreshold, pitcherToCatcherThreshold)
+// Per-team fair play rule configuration. Opens from the team's page in Settings.
+// Reads the team's FairPlayConfig on appear and saves as you go.
+// The positions on the field (noPitcher, noCatcher, outfielderCount) are the
+// game format, on GameFormatPage. The sections here:
+//   1. Bench Rules            (noConsecutiveBench, equalBenchTime)
+//   2. Fielding Minimums      (minimumFieldingInnings, minimumInfieldInnings, minimumOutfieldInnings)
+//   3. Battery Restrictions   (catcherToPitcherThreshold, pitcherToCatcherThreshold)
 //
 // noConsecutivePosition is wired up in the model but kept off the UI for v2.4 —
 // the validation and AutoFill engine work for it ships in a later pass.
 
 struct FairPlayRulesView: View {
     @EnvironmentObject var store: LineupStore
-    @Environment(\.dismiss) var dismiss
 
     let teamID: UUID
 
-    // Local working copy — only written back on Save. `config` holds the
+    // Local working copy — written back as it changes. `config` holds the
     // coach's own values whether or not the rules are on, the same as the
-    // web's settings draft; Save pauses them when `rulesEnabled` is off.
+    // web's settings draft; saving pauses them when `rulesEnabled` is off.
     @State private var config: FairPlayConfig = FairPlayConfig()
     @State private var rulesEnabled = true
+    /// What's saved, so a visit that changes nothing saves nothing.
+    @State private var loaded: FairPlayConfig?
 
     /// The team's game length: no minimum or threshold can be longer.
     private var gameInnings: Int {
@@ -38,36 +39,31 @@ struct FairPlayRulesView: View {
     // MARK: - Body
 
     var body: some View {
-        NavigationStack {
-            Form {
-                allRulesSection
-                positionRestrictionsSection
-                Group {
-                    benchRulesSection
-                    fieldingMinimumsSection
-                    batteryRestrictionsSection
-                    autoFillSection
-                }
-                .disabled(!rulesEnabled)
-                .opacity(rulesEnabled ? 1 : 0.45)
-                resetSection
-            }
-            .navigationTitle("Fair Play Rules")
+        form
+            .navigationTitle("Fair Play")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") { save() }
-                }
+            .savesAsYouGo(edited, save: commit)
+    }
+
+    private var form: some View {
+        Form {
+            allRulesSection
+            Group {
+                benchRulesSection
+                fieldingMinimumsSection
+                batteryRestrictionsSection
+                autoFillSection
             }
-            .onAppear {
-                if let team = store.teams.first(where: { $0.id == teamID }) {
-                    let saved = team.fairPlayConfig.limited(toInnings: team.gameInningCount)
-                    rulesEnabled = saved.hasRuleOn
-                    config = saved.resumed()
-                }
+            .disabled(!rulesEnabled)
+            .opacity(rulesEnabled ? 1 : 0.45)
+            resetSection
+        }
+        .onAppear {
+            if let team = store.teams.first(where: { $0.id == teamID }) {
+                let saved = team.fairPlayConfig.limited(toInnings: team.gameInningCount)
+                rulesEnabled = saved.hasRuleOn
+                config = saved.resumed()
+                loaded = edited
             }
         }
     }
@@ -88,22 +84,6 @@ struct FairPlayRulesView: View {
             ))
         } footer: {
             Text("Turn off to pause every rule below for this team. Your settings are kept for when you turn them back on.")
-        }
-    }
-
-    private var positionRestrictionsSection: some View {
-        Section {
-            Toggle("No Pitcher", isOn: $config.noPitcher)
-            Toggle("No Catcher", isOn: $config.noCatcher)
-
-            Picker("Outfielders", selection: $config.outfielderCount) {
-                Text("3 (LF / CF / RF)").tag(3)
-                Text("4 (LF / LCF / RCF / RF)").tag(4)
-            }
-        } header: {
-            Text("Position Restrictions")
-        } footer: {
-            Text("Restricted positions are removed from the field entirely. Auto-Fill will not assign them, and they won't appear as open slots.")
         }
     }
 
@@ -204,9 +184,13 @@ struct FairPlayRulesView: View {
 
     // MARK: - Save
 
-    private func save() {
-        store.updateFairPlayConfig(rulesEnabled ? config : config.paused(), for: teamID)
-        dismiss()
+    private var edited: FairPlayConfig { rulesEnabled ? config : config.paused() }
+
+    /// The edit so far. `loaded` is nil until the team has been read.
+    private func commit() {
+        guard let loaded, edited != loaded else { return }
+        self.loaded = edited
+        store.updateFairPlayConfig(edited, for: teamID)
     }
 }
 

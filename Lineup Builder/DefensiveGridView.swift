@@ -5,7 +5,14 @@ struct DefensiveGridView: View {
     @EnvironmentObject var store: LineupStore
     @EnvironmentObject var purchaseManager: PurchaseManager
     @Environment(\.verticalSizeClass) var verticalSizeClass
-    @State private var selectedInning: Int = 0
+    @State private var chosenInning: Int = 0
+    /// Never past the end of the game. It can get shorter while this tab keeps
+    /// its place: in Settings, by switching teams, or when another coach's
+    /// change syncs in. Reading an inning that's gone crashes.
+    private var selectedInning: Int {
+        get { max(0, min(chosenInning, store.lineup.innings.count - 1)) }
+        nonmutating set { chosenInning = newValue }
+    }
 
     // Position-led By Inning selection. Tapping a position row (or a bench row)
     // opens the player picker for that slot. Replaces the old player-led flow

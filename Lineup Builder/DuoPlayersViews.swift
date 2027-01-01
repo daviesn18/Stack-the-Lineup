@@ -82,22 +82,14 @@ struct DuoPlayersColumn: View {
 
     @EnvironmentObject var store: LineupStore
     @EnvironmentObject var purchaseManager: PurchaseManager
+    @Environment(SettingsPresenter.self) private var settings
 
     @State private var addOpen = false
     @State private var showingAddPlayer = false
     @State private var showingBulkAdd = false
     @State private var showingImportInstructions = false
-    @State private var showingEditTeam = false
     @State private var showingAddTeam = false
-    @State private var showingClearConfirmation = false
     @State private var playerToEdit: Player?
-    @State private var exportItem: ExportItem?
-
-    private struct ExportItem: Identifiable {
-        let id = UUID()
-        let data: Data
-        let filename: String
-    }
 
     private var isReadOnly: Bool { store.activeTeam.isReadOnly }
 
@@ -146,32 +138,9 @@ struct DuoPlayersColumn: View {
                     .foregroundColor(.secondary)
                     .textCase(nil)
                 }
-
-                Section {
-                    Button {
-                        exportRoster()
-                    } label: {
-                        Label("Export Roster", systemImage: "square.and.arrow.up")
-                    }
-                    if !isReadOnly {
-                        Button(role: .destructive) {
-                            showingClearConfirmation = true
-                        } label: {
-                            Label("Clear All Players", systemImage: "person.slash")
-                        }
-                    }
-                }
             }
         }
         .listStyle(.insetGrouped)
-        .confirmationDialog("Clear All Players", isPresented: $showingClearConfirmation, titleVisibility: .visible) {
-            Button("Clear All Players", role: .destructive) {
-                store.clearAllPlayers()
-            }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("This will remove all players and clear the entire lineup. This cannot be undone.")
-        }
         .sheet(isPresented: $showingAddPlayer) {
             PlayerFormView(mode: .add)
                 .environmentObject(store)
@@ -186,18 +155,10 @@ struct DuoPlayersColumn: View {
                 .environmentObject(store)
                 .environmentObject(purchaseManager)
         }
-        .sheet(isPresented: $showingEditTeam) {
-            TeamFormView(mode: .edit(store.activeTeamID ?? UUID()))
-                .environmentObject(store)
-                .environmentObject(purchaseManager)
-        }
         .sheet(isPresented: $showingAddTeam) {
-            TeamFormView(mode: .add)
+            TeamFormView()
                 .environmentObject(store)
                 .environmentObject(purchaseManager)
-        }
-        .sheet(item: $exportItem) { item in
-            ShareSheet(items: [item.data], filename: item.filename)
         }
         .modifier(DuoRosterImportFlow(
             isPresentingInstructions: $showingImportInstructions,
@@ -217,22 +178,34 @@ struct DuoPlayersColumn: View {
 
     private var teamRow: some View {
         HStack(spacing: 10) {
-            Circle()
-                .fill(store.teamColor)
-                .frame(width: 26, height: 26)
-            Text(store.teamName.isEmpty ? "My Team" : store.teamName)
-                .font(.system(size: 17, weight: .semibold))
-                .lineLimit(1)
-            Spacer(minLength: 4)
+            // The whole name is the way in, as on iPhone: no second gear.
             Button {
-                showingEditTeam = true
+                if let id = store.activeTeamID { settings.show([.team(id)], fullScreen: true) }
             } label: {
-                Image(systemName: "gearshape.fill")
-                    .font(.system(size: 20))
-                    .foregroundColor(.blue)
+                HStack(spacing: 10) {
+                    Circle()
+                        .fill(store.teamColor)
+                        .frame(width: 30, height: 30)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(store.activeTeam.displayName)
+                            .font(.system(size: 17, weight: .semibold))
+                            .lineLimit(1)
+                        Text(store.activeTeam.playsSummary)
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                    Spacer(minLength: 4)
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(Color(.tertiaryLabel))
+                }
+                .contentShape(Rectangle())
             }
-            .buttonStyle(.borderless)
-            .accessibilityLabel("Team Settings")
+            .buttonStyle(.plain)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("\(store.activeTeam.displayName), team settings")
+            .accessibilityAddTraits(.isButton)
 
             Divider().frame(height: 20)
 
@@ -380,14 +353,6 @@ struct DuoPlayersColumn: View {
             }
             .prefix(3)
             .map { $0 }
-    }
-
-    private func exportRoster() {
-        guard let data = RosterExporter.export(players: store.players, teamName: store.teamName) else { return }
-        exportItem = ExportItem(data: data, filename: RosterExporter.filename(teamName: store.teamName))
-        Analytics.signal("roster.export.completed", parameters: [
-            "playerCount": "\(store.players.count)"
-        ])
     }
 }
 

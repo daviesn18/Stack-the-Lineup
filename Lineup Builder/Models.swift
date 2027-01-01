@@ -154,7 +154,7 @@ nonisolated enum PitchingAgeBracket: String, Codable, CaseIterable, Sendable {
 
 /// Rest day thresholds and daily pitch maximum for a single age bracket.
 /// Upper tiers are optional — the 7-8 bracket has no 3 or 4 rest day tier.
-nonisolated struct PitchingLimits: Codable, Sendable {
+nonisolated struct PitchingLimits: Codable, Equatable, Sendable {
     /// Maximum pitches allowed in a single game for this age group.
     var dailyMax: Int
     /// Minimum pitches thrown that require 1 day of rest. 0 = no threshold at this tier.
@@ -204,7 +204,7 @@ nonisolated enum RollingWindowType: String, Codable, CaseIterable, Sendable {
 
 /// Per-team pitching rules. Stored alongside FairPlayConfig on Team.
 /// Defaults to disabled so existing teams are unaffected on upgrade.
-nonisolated struct PitchingConfig: Codable, Sendable {
+nonisolated struct PitchingConfig: Codable, Equatable, Sendable {
 
     /// Master toggle. When false the rules engine is bypassed entirely.
     var rulesEnabled: Bool = false
@@ -275,7 +275,7 @@ nonisolated struct PitchingConfig: Codable, Sendable {
 /// Per-team fair play rules. All defaults mirror the rules that were previously
 /// hardcoded, so existing teams decoded without this key get identical behavior.
 /// Lives on Team — a coach with a rec team and a travel team gets different rules for each.
-nonisolated struct FairPlayConfig: Codable, Sendable {
+nonisolated struct FairPlayConfig: Codable, Equatable, Sendable {
 
     // MARK: Position restrictions
     /// When true, Pitcher is removed from the valid position pool entirely.
@@ -2678,10 +2678,14 @@ class LineupStore: ObservableObject {
         save()
     }
 
-    func clearAllPlayers() {
-        activeTeam.players = []
-        activeTeam.lineup = Lineup()
-        save()
+    /// Clears one team's roster and working lineup; its game history stays.
+    /// Defaults to the active team.
+    func clearAllPlayers(teamID: UUID? = nil) {
+        let targetID = teamID ?? activeTeam.id
+        guard let idx = teams.firstIndex(where: { $0.id == targetID }) else { return }
+        teams[idx].players = []
+        teams[idx].lineup = Lineup()
+        save(changedTeamID: targetID)
     }
 
     // MARK: - Lineup Field Helpers (called from LineupView)
@@ -2787,7 +2791,7 @@ class LineupStore: ObservableObject {
         let targetID = teamID ?? activeTeamID
         guard let targetID = targetID,
               let idx = teams.firstIndex(where: { $0.id == targetID }) else { return }
-        if applyGameInningCount(newCount, at: idx) { save() }
+        if applyGameInningCount(newCount, at: idx) { save(changedTeamID: targetID) }
     }
 
     /// The resize half of `updateGameInningCount`, without the `save()`.
@@ -2889,6 +2893,20 @@ class LineupStore: ObservableObject {
         guard let team = teams.first(where: { $0.id == teamID }) else { return }
         guard Self.isPlaceholderCoachName(team.coachName, deviceName: UIDevice.current.name) else { return }
         pendingCoachNameRequest = CoachNameRequest(teamID: team.id, teamName: team.name)
+    }
+
+    /// Changes only what it's given, for the Settings pages that save as you
+    /// go. Does nothing when nothing changed, so leaving a page costs no upload.
+    func updateTeamInfo(id: UUID, name: String? = nil, color: Color? = nil, coachName: String? = nil) {
+        guard let idx = teams.firstIndex(where: { $0.id == id }) else { return }
+        var team = teams[idx]
+        if let name, !name.isEmpty { team.name = name }
+        if let color { team.color = color }
+        if let coachName { team.coachName = coachName }
+        guard team.name != teams[idx].name || team.colorHex != teams[idx].colorHex
+                || team.coachName != teams[idx].coachName else { return }
+        teams[idx] = team
+        save(changedTeamID: id)
     }
 
     func updateTeamDetails(id: UUID, name: String, color: Color, coachName: String, gameInningCount: Int) {
@@ -3595,7 +3613,13 @@ class LineupStore: ObservableObject {
     /// Keeps the existing team UUID so iCloud KV store references stay stable.
     /// Resets the active lineup to a fresh Lineup().
     func replaceActiveTeam(with snapshot: Team) {
-        guard let idx = teams.firstIndex(where: { $0.id == activeTeamID }) else { return }
+        guard let activeTeamID else { return }
+        replaceTeam(activeTeamID, with: snapshot)
+    }
+
+    /// The same for any team: Settings can replace one that isn't open.
+    func replaceTeam(_ id: UUID, with snapshot: Team) {
+        guard let idx = teams.firstIndex(where: { $0.id == id }) else { return }
         // A file of this same team (a restore) keeps its rows' ids, so the
         // account updates them in place. Any other team's file gets fresh ids:
         // its rows may still belong to that team in the account.
@@ -3608,13 +3632,26 @@ class LineupStore: ObservableObject {
         updated.ckRecordName = teams[idx].ckRecordName
         updated.isReadOnly = teams[idx].isReadOnly
         updated.isSharedParticipant = teams[idx].isSharedParticipant
+        updated.coachName = coachNameForImport(snapshot, replacing: teams[idx].coachName)
         if accountTeamIDs.contains(updated.id), let sync = accountSync {
             // A raw copy of what's being replaced, before the replace goes out.
             let previous = teams[idx]
             Task { _ = await sync.backupBeforeReplace(previous) }
         }
         teams[idx] = updated
-        save()
+        save(changedTeamID: id)
+    }
+
+    /// The coach's name for an imported team. A .stlteam carries the name of
+    /// whoever's team it was, and lineups finalized here would go out under it.
+    /// So: the name this coach already uses, else the file's, which is right
+    /// for a backup restored on a new phone. Never the file's when it's from a
+    /// team they only joined.
+    private func coachNameForImport(_ snapshot: Team, replacing current: String = "") -> String {
+        let device = UIDevice.current.name
+        let own = teams.filter { !isJoinedTeam($0.id) }.map(\.coachName)
+        return AccountSharing.joinName(from: [current] + own, deviceName: device)
+            ?? (isJoinedTeam(snapshot.id) ? device : snapshot.coachName)
     }
 
     /// Adds an imported team as a new entry, assigns a fresh UUID, and switches to it.
@@ -3632,6 +3669,7 @@ class LineupStore: ObservableObject {
         newTeam.ckRecordName = nil
         newTeam.isSharedParticipant = false
         newTeam.isReadOnly = false
+        newTeam.coachName = coachNameForImport(snapshot)
         let toAccount = placeNewTeam(newTeam)
         activeTeamID = newTeam.id
         save()

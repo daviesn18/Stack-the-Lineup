@@ -2,10 +2,9 @@ import SwiftUI
 
 // MARK: - Pitching Rules View
 //
-// Per-team pitch count rule configuration. Accessed from TeamFormView (Edit Team sheet),
-// listed alongside Fair Play Rules in the Game Settings section.
+// Per-team pitch count rule configuration. Opens from the team's page in Settings.
 //
-// Reads the current team's PitchingConfig on appear, writes back on Save.
+// Reads the team's PitchingConfig on appear and saves as you go.
 //
 // Sections:
 //   1. Master toggle
@@ -19,11 +18,12 @@ import SwiftUI
 
 struct PitchingRulesView: View {
     @EnvironmentObject var store: LineupStore
-    @Environment(\.dismiss) var dismiss
 
     let teamID: UUID
 
     @State private var config: PitchingConfig = PitchingConfig()
+    /// What's saved, so a visit that changes nothing saves nothing.
+    @State private var loaded: PitchingConfig?
     @State private var expandedBracket: PitchingAgeBracket? = nil
     @State private var showingPresetConfirm = false
     /// String buffer for the weekly cap text field — lets coach type freely before committing
@@ -32,31 +32,26 @@ struct PitchingRulesView: View {
     // MARK: - Body
 
     var body: some View {
-        NavigationStack {
-            Form {
-                masterToggleSection
-                if config.rulesEnabled {
-                    weeklyCapSection
-                    ageBracketsSection
-                    presetSection
-                }
-            }
-            .navigationTitle("Pitching Rules")
+        form
+            .navigationTitle("Pitch Counts")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") { save() }
-                        .fontWeight(.semibold)
-                }
+            .savesAsYouGo(edited, save: commit)
+    }
+
+    private var form: some View {
+        Form {
+            masterToggleSection
+            if config.rulesEnabled {
+                weeklyCapSection
+                ageBracketsSection
+                presetSection
             }
-            .onAppear {
-                if let team = store.teams.first(where: { $0.id == teamID }) {
-                    config = team.pitchingConfig
-                    weeklyLimitText = config.weeklyLimit > 0 ? "\(config.weeklyLimit)" : ""
-                }
+        }
+        .onAppear {
+            if let team = store.teams.first(where: { $0.id == teamID }) {
+                config = team.pitchingConfig
+                loaded = config
+                weeklyLimitText = config.weeklyLimit > 0 ? "\(config.weeklyLimit)" : ""
             }
         }
     }
@@ -425,11 +420,12 @@ struct PitchingRulesView: View {
 
     // MARK: - Save
 
-    private func save() {
-        if let parsed = Int(weeklyLimitText), parsed > 0 {
-            config.weeklyLimit = parsed
-        }
+    private var edited: PitchingConfig { config }
+
+    /// The edit so far. `loaded` is nil until the team has been read.
+    private func commit() {
+        guard let loaded, config != loaded else { return }
+        self.loaded = config
         store.updatePitchingConfig(config, for: teamID)
-        dismiss()
     }
 }

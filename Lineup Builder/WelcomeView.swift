@@ -301,13 +301,13 @@ enum AppPage: CaseIterable {
                 PageTip(icon: "paintpalette.fill", iconColor: .pink,
                         text: "Tap your team name to set name, color, and game length. Name and color print on every PDF."),
                 PageTip(icon: "shield.checkered", iconColor: .blue,
-                        text: "Fair Play Rules live inside Edit Team, and each team gets its own set. Your rec team and travel team can run different rules."),
+                        text: "Fair play rules are in Settings, under each team, and each team gets its own set. Your rec team and travel team can run different rules."),
                 PageTip(icon: "figure.baseball", iconColor: .orange,
                         text: "Pitching Rules track weekly pitch limits and required rest by age. Enter counts when you archive, and eligibility shows up on the Positions tab."),
                 PageTip(icon: "person.2.wave.2", iconColor: .purple,
-                        text: "Assistant Coaches, inside Edit Team, sends a coach an invite link. They can build positions; you finalize."),
+                        text: "Assistant Coaches, in Settings under your team, sends a coach an invite link. They can build positions; you finalize."),
                 PageTip(icon: "laptopcomputer.and.iphone", iconColor: .indigo,
-                        text: "Create a free account in Settings › Account. Sign in with the same account at app.stackthelineup.com to plan on your computer. Teams you made before signing in move over from Edit Team › Move to My Account.")
+                        text: "Create a free account in Settings › Account. Sign in with the same account at app.stackthelineup.com to plan on your computer. Teams you made before signing in move over from Settings: tap the team, then Move to My Account.")
             ]
 
         case .lineup:

@@ -66,7 +66,7 @@ extension WhatsNewContent {
                 ),
                 WhatsNewStep(
                     title: "Move a team you already have",
-                    detail: "Open the team, tap Edit Team, then Move to My Account. Do this for any team you want on the web, like a year-round team."
+                    detail: "Go to Settings, tap the team, then Move to My Account. Do this for any team you want on the web, like a year-round team."
                 ),
                 WhatsNewStep(
                     title: "Open it on the web",

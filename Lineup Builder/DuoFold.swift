@@ -42,3 +42,30 @@ struct DuoFold: Equatable {
         )
     }
 }
+
+// MARK: - Gutter
+
+/// What sits between two halves: a soft gutter while the device is folded, a
+/// hairline when it's flat or has no fold. Either way the halves stay put.
+struct DuoGutter: View {
+    let fold: DuoFold?
+
+    var body: some View {
+        if let fold, fold.isActive {
+            LinearGradient(
+                colors: [
+                    Color(red: 233 / 255, green: 233 / 255, blue: 238 / 255),
+                    Color(red: 217 / 255, green: 217 / 255, blue: 223 / 255),
+                    Color(red: 233 / 255, green: 233 / 255, blue: 238 / 255)
+                ],
+                startPoint: .leading,
+                endPoint: .trailing
+            )
+            .frame(width: fold.gutter)
+        } else {
+            Rectangle()
+                .fill(Color(.separator))
+                .frame(width: 1)
+        }
+    }
+}

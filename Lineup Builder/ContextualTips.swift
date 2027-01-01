@@ -380,7 +380,7 @@ struct ShareTeamTip: Tip {
 struct TourInSettingsTip: Tip {
     var title: Text { tourTitle("Changed your mind?") }
     var message: Text? {
-        Text("Take the Tour lives in Settings, under Help & Support.")
+        Text("Take the Tour lives in Settings, under Tour and Tips.")
     }
     var image: Image? { Image(systemName: "figure.walk.motion") }
     var actions: [Action] { doneAction }
