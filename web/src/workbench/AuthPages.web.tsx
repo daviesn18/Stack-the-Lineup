@@ -26,8 +26,10 @@ const NAVY = '#1B2C5D';
 /**
  * `joining`: the /join page signs a coach in on its way to joining a team. It
  * opens on Create account, as the iPhone does for an invite.
+ * `upgrading`: the /pro page signs in a coach who already uses the app, so it
+ * asks for that same account.
  */
-export function SignInPage({ joining = false }: { joining?: boolean } = {}) {
+export function SignInPage({ joining = false, upgrading = false }: { joining?: boolean; upgrading?: boolean } = {}) {
   const [mode, setMode] = useState<'signIn' | 'create' | 'confirm' | 'reset' | 'sent'>(joining ? 'create' : 'signIn');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -70,14 +72,14 @@ export function SignInPage({ joining = false }: { joining?: boolean } = {}) {
   }
 
   return (
-    <Frame footer={joining ? 'Your account works on the web, iPhone and iPad.' : 'Already coach on iPhone or iPad? Sign in the same way to see your teams.'}>
+    <Frame footer={joining ? 'Your account works on the web, iPhone and iPad.' : upgrading ? 'Pro works everywhere you sign in: Android, iPhone, iPad and the web.' : 'Already coach on iPhone or iPad? Sign in the same way to see your teams.'}>
       {(mode === 'signIn' || creating) && (
         <form key={mode} onSubmit={submit} style={FORM}>
           {creating
             ? <Heading title={joining ? 'Make a free account to join' : 'Create your account'}
-                sub={joining ? "A head coach invited you to their team. You'll join as soon as you're in." : "It's free, and works on the web, iPhone and iPad."} />
-            : <Heading title={joining ? 'Sign in to join' : 'Sign in'}
-                sub={joining ? "A head coach invited you to their team. You'll join as soon as you're in." : 'Welcome back, coach.'} />}
+                sub={joining ? "A head coach invited you to their team. You'll join as soon as you're in." : upgrading ? 'Already use the app? Sign in with that account instead, so Pro goes on it.' : "It's free, and works on the web, iPhone and iPad."} />
+            : <Heading title={joining ? 'Sign in to join' : upgrading ? 'Sign in to get Pro' : 'Sign in'}
+                sub={joining ? "A head coach invited you to their team. You'll join as soon as you're in." : upgrading ? 'Use the same account as in the app, so Pro works there too.' : 'Welcome back, coach.'} />}
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
             <OAuthButton provider="apple" busy={provider === 'apple'} disabled={!!provider} onClick={() => void continueWith('apple')} />
             <OAuthButton provider="google" busy={provider === 'google'} disabled={!!provider} onClick={() => void continueWith('google')} />

@@ -197,7 +197,7 @@ function Paywall({ lead, userId, email, checking, onCheck, onPurchased, onClose 
       </HeaderButton>;
 
   return (
-    <Dialog title="Stack the Lineup Pro" subtitle={hero ? `${hero.title} is a Pro feature` : undefined} onClose={busy ? () => {} : onClose} width={520}
+    <Dialog title="Stack the Lineup Pro" subtitle={hero ? `${hero.title} is a Pro feature` : email && `For ${email}`} onClose={busy ? () => {} : onClose} width={520}
       footer={<>
         <span style={{ flex: 1 }} />
         <HeaderButton onClick={onClose} disabled={busy}>Not now</HeaderButton>

@@ -71,7 +71,7 @@ export function DefenseScreen({ editable, gateOf }: { editable: boolean; gateOf(
     <>
     <Screen key={w.defView} title={grid ? 'Position Summary' : `Inning ${w.inning + 1} Positions`} strip={<StatusStrip editable={editable} />} pinned={grid ? summary.head : <InningStrip />}
       beside={!grid && editable && fill !== 'pending' && w.players.length > 0 && (
-        <Pressable accessibilityRole="button" accessibilityLabel="Auto-Fill" onPress={() => (fill === 'open' ? setOpen({ kind: 'fill' }) : proOnly('Auto-Fill'))}
+        <Pressable accessibilityRole="button" accessibilityLabel="Auto-Fill" onPress={() => (fill === 'open' ? setOpen({ kind: 'fill' }) : proOnly('autofill'))}
           style={({ pressed }) => [styles.bolt, { opacity: pressed ? 0.5 : 1 }]}>
           <Zap size={27} color={fill === 'open' ? c.accent : C.gray3} fill={fill === 'open' ? c.accent : C.gray3} />
         </Pressable>

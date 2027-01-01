@@ -128,7 +128,7 @@ function Subscription({ pro }: { pro: AccountPro | null | 'loading' }) {
   }
   const billing = billingFor(pro);
   const words = subscriptionWords(billing);
-  const manageUrl = billing.kind === 'web' || billing.kind === 'other' ? billing.manageUrl : null;
+  const manageUrl = billing.kind === 'web' || billing.kind === 'play_store' || billing.kind === 'other' ? billing.manageUrl : null;
   return (
     <Group label="Pro">
       <Row label={words.label} help={words.help}>

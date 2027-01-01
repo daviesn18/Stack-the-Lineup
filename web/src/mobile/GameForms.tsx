@@ -23,7 +23,7 @@ import {
 import { useWorkbench } from '@/workbench/state';
 
 import { plainError } from './connection';
-import { Form, Line, Section, ToggleLine, useCanSave } from './parts';
+import { Form, Line, Section, SeePro, ToggleLine, useCanSave } from './parts';
 import { Tool } from './Screen';
 import { Sheet } from './Sheet';
 
@@ -103,7 +103,12 @@ function useArchive(gateOf: (f: ProFeature) => GateState) {
       </Line>
     ),
     rest: <>
-      {pitch === 'locked' && <Text style={{ color: c.muted, fontSize: 14 }}>Pitch counts, with weekly limits and rest days, are part of Pro.</Text>}
+      {pitch === 'locked' && (
+        <View>
+          <Text style={{ color: c.muted, fontSize: 14 }}>Pitch counts, with weekly limits and rest days, are part of Pro.</Text>
+          <SeePro feature="pitch_tracking" />
+        </View>
+      )}
       {pitch === 'open' && (
         <PitchCounts ids={pitchers} setIds={setPitchers} counts={counts} setCounts={setCounts}
           people={w.players.map((p) => ({ id: p.id, name: displayName(p), warning: p.leagueAge === undefined ? 'Add a league age on the Players tab to track rest' : undefined }))}

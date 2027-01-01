@@ -75,11 +75,14 @@ export async function readAccountPro(): Promise<AccountPro | null> {
   return base.error ? null : proFromRow(base.data);
 }
 
+const PLAY_SUBSCRIPTIONS = 'https://play.google.com/store/account/subscriptions';
+
 /** How the Account dialog describes the subscription. */
 export type Billing =
   | { kind: 'free' }
   | { kind: 'web'; renewsOrEnds: string | null; manageUrl: string | null }
   | { kind: 'app_store'; lifetime: boolean; manageUrl: string | null }
+  | { kind: 'play_store'; manageUrl: string }
   | { kind: 'granted' }
   | { kind: 'other'; manageUrl: string | null };
 
@@ -91,6 +94,7 @@ export function billingFor(pro: AccountPro): Billing {
   switch (pro.store) {
     case 'stripe': return { kind: 'web', renewsOrEnds: pro.expiresAt, manageUrl: pro.managementUrl };
     case 'app_store': return { kind: 'app_store', lifetime: pro.expiresAt === null, manageUrl: pro.managementUrl };
+    case 'play_store': return { kind: 'play_store', manageUrl: pro.managementUrl ?? PLAY_SUBSCRIPTIONS };
     case 'promotional': return { kind: 'granted' };
     default: return { kind: 'other', manageUrl: pro.managementUrl };
   }
@@ -98,7 +102,7 @@ export function billingFor(pro: AccountPro): Billing {
 
 /** Pure: whether a subscription goes on charging after the account is deleted (we can't cancel it from here). */
 export const keepsCharging = (b: Billing): boolean =>
-  b.kind === 'web' || b.kind === 'other' || (b.kind === 'app_store' && !b.lifetime);
+  b.kind === 'web' || b.kind === 'play_store' || b.kind === 'other' || (b.kind === 'app_store' && !b.lifetime);
 
 const dateWords = (iso: string, locale?: string) => new Date(iso).toLocaleDateString(locale, { year: 'numeric', month: 'long', day: 'numeric' });
 
@@ -113,9 +117,28 @@ export function subscriptionWords(b: Billing, locale?: string): { label: string;
     case 'app_store': return b.lifetime
       ? { label: 'Pro for life', help: 'Bought in the iPhone app. Nothing to manage.' }
       : { label: 'Pro, billed by the App Store', help: 'Manage or cancel it on your iPhone or iPad: Settings, then your name, then Subscriptions.' };
+    case 'play_store': return { label: 'Pro, billed by Google Play', help: 'Change your payment method or cancel in Google Play.' };
     case 'granted': return { label: 'Pro', help: 'Added to your account by Stack the Lineup.' };
     case 'other': return { label: 'Pro', help: 'Manage it where you subscribed.' };
   }
+}
+
+/**
+ * How an Android coach gets Pro when the app doesn't sell it. Google Play allows
+ * these words but not a link or button, so they're only ever plain text.
+ */
+export const PRO_ON_WEBSITE = 'Pro can be purchased on our website, app.stackthelineup.com/pro. Sign in there with this same account, and Pro works in this app too.';
+
+/**
+ * Pure: the same row in the Android app, and where its Manage button goes. Only
+ * to Google Play: Play doesn't allow a link to a page that could lead to
+ * paying another way, so Pro billed anywhere else is explained in words.
+ */
+export function androidSubscriptionWords(b: Billing, soldHere: boolean, locale?: string): { label: string; help: string; manageUrl: string | null } {
+  const words = subscriptionWords(b, locale);
+  if (b.kind === 'free' && !soldHere) return { ...words, help: `${words.help} ${PRO_ON_WEBSITE}`, manageUrl: null };
+  if (b.kind === 'web') return { ...words, help: 'Billed yearly on the web. To change your card or cancel, sign in at app.stackthelineup.com in a browser.', manageUrl: null };
+  return { ...words, manageUrl: b.kind === 'play_store' ? b.manageUrl : null };
 }
 
 // MARK: - Checkout
@@ -132,12 +155,14 @@ export interface Offer {
 }
 
 /** Pure: the paywall's button, and the line above it. Leads with the free trial when this coach gets one, as on iPhone. */
-export function offerWords(o: Pick<Offer, 'price' | 'per' | 'trialDays'>): { button: string; line: string | null } {
+export function offerWords(o: Pick<Offer, 'price' | 'per' | 'trialDays'>, where: 'web' | 'play' = 'web'): { button: string; line: string | null } {
   const price = `${o.price}${o.per ? ` a ${o.per}` : ''}`;
-  if (!o.trialDays) return { button: `Subscribe · ${price}`, line: null };
+  const renews = `Renews automatically. Cancel any time ${where === 'web' ? 'from Account' : 'in Google Play'}.`;
+  // Google Play wants the renewal said beside the button whether or not there's a trial.
+  if (!o.trialDays) return { button: `Subscribe · ${price}`, line: where === 'web' ? null : renews };
   return {
     button: `Start ${o.trialDays}-day free trial`,
-    line: `${o.trialDays} days free, then ${price}. Renews automatically. Cancel any time from Account.`,
+    line: `${o.trialDays} days free, then ${price}. ${renews}`,
   };
 }
 

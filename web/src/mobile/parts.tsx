@@ -6,10 +6,15 @@ import { Alert, KeyboardAvoidingView, Modal, Pressable, ScrollView, StyleSheet, 
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import type { PositionPreferenceTier } from '@/core/model';
+import { PRO_ON_WEBSITE } from '@/data/billing';
+import { playAvailable } from '@/data/playBilling';
 import { useTeam } from '@/data/teamStore';
 import { Notice, usePalette } from '@/ui/kit';
 import { Text } from '@/ui/text';
+import { PAYWALL_GROUPS, type ProFeature } from '@/workbench/proGate';
 import { C, TIER_STYLE } from '@/workbench/theme';
+
+import { setPaywall } from './paywallStore';
 
 export function Dismissible({ kind, text, onPress }: { kind?: 'warn' | 'error'; text: string; onPress(): void }) {
   const c = usePalette();
@@ -178,8 +183,23 @@ export function useBusy(): [boolean, (work: () => Promise<unknown>) => void] {
   return [busy, (work) => { setBusy(true); void work().finally(() => setBusy(false)); }];
 }
 
-export const proOnly = (what: string) =>
-  Alert.alert(`${what} is part of Pro`, "Pro isn't sold in the Android app yet. If you already have it, make sure you're signed in to the same account.");
+/** Opens the paywall for a Pro feature. A build that doesn't sell Pro says where to get it. */
+export function proOnly(feature: ProFeature): void {
+  if (playAvailable) { setPaywall(feature); return; }
+  const title = PAYWALL_GROUPS.flatMap((g) => g.features).find((f) => f.id === feature)?.title;
+  Alert.alert(title ? `${title} is part of Pro` : 'Stack the Lineup Pro', PRO_ON_WEBSITE);
+}
+
+/** A way into the paywall from a place that says something is part of Pro. */
+export function SeePro({ feature }: { feature: ProFeature }) {
+  const c = usePalette();
+  if (!playAvailable) return null;
+  return (
+    <Pressable accessibilityRole="button" onPress={() => proOnly(feature)} hitSlop={10} style={{ alignSelf: 'flex-start', paddingVertical: 6 }}>
+      <Text style={{ color: c.accent, fontSize: 15, fontWeight: '600' }}>See what&apos;s in Pro</Text>
+    </Pressable>
+  );
+}
 
 export const styles = StyleSheet.create({
   sectionHead: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 18 },

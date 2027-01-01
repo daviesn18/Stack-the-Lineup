@@ -23,7 +23,7 @@ export function PrintButtons({ gateOf }: { gateOf(f: ProFeature, ctx?: GateConte
   const w = useWorkbench();
   const [kind, setKind] = useState<Kind | null>(null);
   const guide = gateOf('pdf_export', { receivedReadOnly: w.access.role === 'viewer' });
-  const openGuide = () => { if (guide === 'open') setKind('coachesGuide'); else if (guide === 'locked') proOnly('The Coaches Guide'); };
+  const openGuide = () => { if (guide === 'open') setKind('coachesGuide'); else if (guide === 'locked') proOnly('pdf_export'); };
   return (
     <>
       <Big label="Batting Order" icon={<FileText size={19} color="#fff" />} onPress={() => setKind('battingOrder')} />

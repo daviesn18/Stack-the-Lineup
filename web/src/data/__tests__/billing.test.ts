@@ -1,4 +1,4 @@
-import { billingFor, keepsCharging, offerWords, periodWords, proFromRow, readAccountPro, subscriptionWords } from '../billing';
+import { androidSubscriptionWords, billingFor, keepsCharging, offerWords, periodWords, proFromRow, readAccountPro, subscriptionWords } from '../billing';
 
 jest.mock('../supabase', () => ({ supabase: {} }));
 
@@ -105,4 +105,31 @@ test('the paywall leads with the free trial, only for a coach who gets one', () 
     line: '7 days free, then $9.99 a year. Renews automatically. Cancel any time from Account.',
   });
   expect(offerWords({ price: '$9.99', per: 'year', trialDays: null })).toEqual({ button: 'Subscribe · $9.99 a year', line: null });
+});
+
+test('Google Play: manages there, warns before deleting, and always says it renews', () => {
+  const row = proFromRow({ is_pro: true, expires_at: '2027-11-22T00:00:00Z', store: 'play_store' }, NOW);
+  const billing = billingFor(row);
+  expect(billing).toEqual({ kind: 'play_store', manageUrl: 'https://play.google.com/store/account/subscriptions' });
+  expect(keepsCharging(billing)).toBe(true);
+  expect(subscriptionWords(billing).label).toMatch(/Google Play/);
+  expect(offerWords({ price: '$9.99', per: 'year', trialDays: null }, 'play').line).toBe('Renews automatically. Cancel any time in Google Play.');
+  expect(offerWords({ price: '$9.99', per: 'year', trialDays: 7 }, 'play').line).toBe('7 days free, then $9.99 a year. Renews automatically. Cancel any time in Google Play.');
+});
+
+describe('the Android app, where only Google Play may be linked to', () => {
+  const MANAGE = 'https://pay.example.com/manage';
+  const row = (store: string) => billingFor(proFromRow({ is_pro: true, expires_at: '2027-11-22T00:00:00Z', store, management_url: MANAGE }, NOW));
+
+  it('says where to get Pro when the app does not sell it, with nothing to open', () => {
+    const free = androidSubscriptionWords({ kind: 'free' }, false);
+    expect(free.help).toContain('on our website, app.stackthelineup.com/pro');
+    expect(free.manageUrl).toBeNull();
+    expect(androidSubscriptionWords({ kind: 'free' }, true).help).not.toContain('website');
+  });
+  it('never opens a page that could take a payment outside Google Play', () => {
+    for (const store of ['stripe', 'app_store', 'amazon']) expect(androidSubscriptionWords(row(store), false).manageUrl).toBeNull();
+    expect(androidSubscriptionWords(row('stripe'), false).help).toContain('sign in at app.stackthelineup.com');
+    expect(androidSubscriptionWords(row('play_store'), false).manageUrl).toBe(MANAGE);
+  });
 });

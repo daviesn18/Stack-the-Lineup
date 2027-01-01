@@ -1,0 +1,119 @@
+diff --git a/assets/app-view.js b/assets/app-view.js
+new file mode 100644
+index 0000000..15bc9c6
+--- /dev/null
++++ b/assets/app-view.js
+@@ -0,0 +1,13 @@
++// The Android app opens /privacy?view=app and /terms?view=app. Google Play
++// doesn't let the app link to a page that leads to buying Pro elsewhere, so this
++// view has no menus, and links to our own pages become plain text.
++if (new URLSearchParams(location.search).get('view') === 'app') {
++  document.documentElement.classList.add('app-view');
++  document.addEventListener('DOMContentLoaded', () => {
++    for (const a of document.querySelectorAll('a[href]')) {
++      const ours = /(^|\.)stackthelineup\.com$/.test(a.hostname) || a.hostname === location.hostname || a.hostname === 'apps.apple.com';
++      const samePage = a.getAttribute('href').startsWith('#');
++      if (ours && !samePage && a.protocol !== 'mailto:') a.removeAttribute('href');
++    }
++  });
++}
+diff --git a/assets/site.css b/assets/site.css
+index f70f23c..963dfd3 100644
+--- a/assets/site.css
++++ b/assets/site.css
+@@ -458,3 +458,7 @@ section { padding: 92px 0; }
+ 
+ /* The web app has no phone layout yet, so phones only get the App Store button. */
+ @media (max-width: 640px) { .hero-web { display: none; } }
++
++/* Privacy and terms opened from the Android app (assets/app-view.js). */
++.app-view .nav-links, .app-view .site-footer { display: none; }
++.app-view a:not([href]) { color: inherit; text-decoration: none; }
+diff --git a/privacy.html b/privacy.html
+index 4077b40..0395398 100644
+--- a/privacy.html
++++ b/privacy.html
+@@ -19,6 +19,7 @@
+ <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+ <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+ <link rel="stylesheet" href="assets/site.css" />
++<script src="assets/app-view.js"></script>
+ </head>
+ <body>
+ 
+@@ -98,13 +99,13 @@
+   <p>We use <a href="https://telemetrydeck.com/privacy/">TelemetryDeck</a>, a privacy-focused analytics provider, to understand feature usage and inform product improvements. TelemetryDeck records discrete events, such as "app opened," "auto-fill used," or "PDF exported," together with simple details such as the number of players on a roster, whether you are signed in, and whether you have Pro.</p>
+   <p>Events are grouped under an identifier. If you are signed in, that identifier is derived from your account ID, so that use of the App on your phone and on the web is counted as one coach. It is hashed (scrambled) before it leaves your device. If you are not signed in, it is specific to your device.</p>
+   <p>These analytics events do not include your name, your email address, player names, team names, opponent names, or any other User Content. TelemetryDeck does not track you across other applications or websites, and we do not use advertising networks of any kind.</p>
+-  <p>Separately, if you have opted in to share analytics and diagnostic data with app developers through your device settings, Apple may provide us with anonymized, aggregated diagnostic reports. You may disable this sharing at any time in your device settings.</p>
++  <p>Separately, if you have opted in to share analytics and diagnostic data with app developers through your device settings, Apple or Google may provide us with anonymized, aggregated diagnostic reports. You may disable this sharing at any time in your device settings.</p>
+ 
+   <h2>7. AI Coaching Insights</h2>
+-  <p>Coaching Insights and the natural-language parsing used for Auto-Fill are available on iPhone and iPad and are processed entirely on your device using Apple Intelligence. Your roster and game history are not transmitted to us or to any third-party artificial intelligence service in connection with these features.</p>
++  <p>On iPhone and iPad, Coaching Insights and the natural-language parsing used for Auto-Fill are processed entirely on your device using Apple Intelligence. On the web and Android, Coaching Insights is not available, and the instructions you type for Auto-Fill are read by the App itself on your device, without artificial intelligence. Your roster, game history, and Auto-Fill instructions are not transmitted to any third-party artificial intelligence service in connection with these features.</p>
+ 
+   <h2>8. Schedule Import</h2>
+-  <p>If you import a season schedule, the App uses the calendar link you provide (for example, a GameChanger calendar URL). On iPhone and iPad, the App retrieves the calendar directly from the applicable provider. On the web and Android, our server retrieves it for you.</p>
++  <p>If you import a season schedule, the App uses the calendar link you provide (for example, a GameChanger calendar URL). On iPhone and iPad, the App retrieves the calendar directly from the applicable provider. On the web and Android, our server retrieves it for you. If you choose a calendar file instead of a link, the App reads the file on your device.</p>
+   <p>For a team in an account, the calendar link and the imported games (date, opponent, and location) are stored with the team on our servers. For other teams, they are stored on your device and within your own iCloud account. Any information you retrieve in this manner is subject to that provider's own privacy policy.</p>
+ 
+   <h2>9. Purchases</h2>
+@@ -126,7 +127,7 @@
+     <li><strong>Apple Inc.:</strong> app distribution, in-app purchases, iCloud storage and sharing, Sign in with Apple, and push notification delivery;</li>
+     <li><strong>Supabase, Inc.:</strong> account sign-in and the database that stores accounts and their teams;</li>
+     <li><strong>Cloudflare, Inc.:</strong> hosting for this website, the web application, and the server that delivers push notifications;</li>
+-    <li><strong>Google LLC:</strong> Google sign-in, if you choose it, and push notification delivery on Android;</li>
++    <li><strong>Google LLC:</strong> Google sign-in, if you choose it, and, on Android, app distribution and push notification delivery;</li>
+     <li><strong>RevenueCat, Inc.</strong> and <strong>Stripe, Inc.:</strong> purchases, as described in Section 9;</li>
+     <li><strong>Resend:</strong> delivery of account emails, such as confirmations and password resets; and</li>
+     <li><strong>TelemetryDeck:</strong> product analytics, as described in Section 6.</li>
+diff --git a/support.html b/support.html
+index 4071ade..aee19c7 100644
+--- a/support.html
++++ b/support.html
+@@ -79,6 +79,7 @@
+   <h3>Restore a purchase</h3>
+   <p>Pro bought on iPhone or iPad is tied to your Apple Account. If you reinstall the app or set up a new device, use the restore option on the Pro screen to get Pro back at no charge. This works for the annual subscription and for the earlier one-time unlock, which still includes full Pro access at no additional cost.</p>
+   <p>Pro bought on the web is tied to your Stack the Lineup account. Sign in at <a href="https://app.stackthelineup.com">app.stackthelineup.com</a> with the same account and it's there, with nothing to restore. To use one Pro on both, sign in to that account on your iPhone or iPad too. That needs version 4.0 or later of the app.</p>
++  <p>Pro isn't sold in the Android app. Buy it on the web with the same account, and it works on your Android phone too.</p>
+   <h3>Manage or cancel your subscription</h3>
+   <p><strong>Bought on iPhone or iPad:</strong> open the Settings app, tap your name at the top, then tap Subscriptions. From there you can cancel or change your Stack the Lineup subscription at any time.</p>
+   <p><strong>Bought on the web:</strong> sign in at <a href="https://app.stackthelineup.com">app.stackthelineup.com</a>, choose Account, then Manage. You can cancel or change your card there.</p>
+diff --git a/terms.html b/terms.html
+index e284417..504bffe 100644
+--- a/terms.html
++++ b/terms.html
+@@ -19,6 +19,7 @@
+ <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+ <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+ <link rel="stylesheet" href="assets/site.css" />
++<script src="assets/app-view.js"></script>
+ </head>
+ <body>
+ 
+@@ -89,7 +90,7 @@
+     <li>Your subscription renews automatically each year, and your payment method will be charged, unless you cancel before the end of the then-current period.</li>
+     <li>You may manage or cancel your subscription at any time by signing in at app.stackthelineup.com and choosing Account, then Manage. Cancellation prevents future renewals, and you keep Pro until the end of the period you have paid for.</li>
+     <li>Current pricing, and any tax that applies, is displayed before you confirm the purchase.</li>
+-    <li>Refund requests for web purchases should be directed to us at <a href="mailto:support@stackthelineup.com">support@stackthelineup.com</a>, not to Apple.</li>
++    <li>Refund requests for web purchases should be directed to us at <a href="mailto:support@stackthelineup.com">support@stackthelineup.com</a>, not to Apple or Google.</li>
+   </ul>
+   <p>Deleting your account does not cancel a subscription, wherever you purchased it. Cancel the subscription first.</p>
+ 
+@@ -100,7 +101,7 @@
+   <p>Batting order construction, position assignment, fair-play warnings, roster import, and the Batting Order PDF export are available without a Pro subscription. We reserve the right to change which features are offered free of charge over time; however, we will not revoke access to a one-time Pro purchase already made by a user.</p>
+ 
+   <h2>8. Acceptable Use</h2>
+-  <p>You agree not to use the Service to violate any applicable law, infringe the rights of any third party, or store information that you do not have the right to store. You agree not to reverse engineer, resell, or redistribute the App except as expressly permitted by the App Store's terms of service or applicable law.</p>
++  <p>You agree not to use the Service to violate any applicable law, infringe the rights of any third party, or store information that you do not have the right to store. You agree not to reverse engineer, resell, or redistribute the App except as expressly permitted by the terms of service of the app store you downloaded it from or applicable law.</p>
+ 
+   <h2>9. Intellectual Property</h2>
+   <p>The App, this website, and their design, source code, and branding are owned by us. Your roster, lineups, notes, and game history remain your property. We claim no ownership interest in the information you enter into the Service.</p>
+@@ -116,6 +117,7 @@
+   <p>Nothing in these Terms limits any liability that cannot be limited under applicable law.</p>
+ 
+   <h2>13. Apple as Third-Party Beneficiary</h2>
++  <p>This Section applies if you downloaded the App from the App Store.</p>
+   <p>These Terms are an agreement between you and us; Apple is not a party to these Terms. Apple is not responsible for the Service or its content and has no obligation to furnish any maintenance or support for the Service.</p>
+   <p>In the event the App fails to conform to any applicable warranty, you may notify Apple, and Apple will refund the purchase price of the App, if any, to you. To the maximum extent permitted by applicable law, Apple has no other warranty obligation with respect to the App. Apple is not responsible for addressing any claims by you or any third party relating to the App, including product liability claims, claims that the App fails to conform to any legal or regulatory requirement, or claims arising under consumer protection or similar legislation. Apple is not responsible for the investigation, defense, settlement, or discharge of any claim that the App or your possession or use of the App infringes a third party's intellectual property rights.</p>
+   <p>You represent and warrant that you are not located in a country subject to a U.S. Government embargo or that has been designated by the U.S. Government as a "terrorist supporting" country, and that you are not listed on any U.S. Government list of prohibited or restricted parties.</p>

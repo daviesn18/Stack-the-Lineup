@@ -134,7 +134,7 @@ export function SaveTemplateRow({ gateOf, onOpen }: { gateOf(f: ProFeature, ctx?
   const gate = gateOf('lineup_template', { templateCount: w.templates.length });
   return (
     <Section>
-      <Line first disabled={gate === 'pending'} onPress={() => (gate === 'open' ? onOpen() : proOnly('Saving more than one template'))}>
+      <Line first disabled={gate === 'pending'} onPress={() => (gate === 'open' ? onOpen() : proOnly('lineup_template'))}>
         <LayoutGrid size={20} color={c.accent} />
         <Text style={{ flex: 1, color: c.accent, fontSize: 16, fontWeight: '600' }}>Save as template</Text>
         {gate === 'locked' ? <Lock size={17} color={c.muted} /> : <ChevronRight size={20} color={C.gray3} />}

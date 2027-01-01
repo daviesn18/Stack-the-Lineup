@@ -12,6 +12,7 @@
     },
     "android": {
       "package": "com.stackthelineup.app",
+      "versionCode": 1,
       "googleServicesFile": "./google-services.json",
       "adaptiveIcon": {
         "backgroundColor": "#18264F",
@@ -19,6 +20,9 @@
       },
       "predictiveBackGestureEnabled": false,
       "allowBackup": false,
+      "blockedPermissions": [
+        "android.permission.SYSTEM_ALERT_WINDOW"
+      ],
       "intentFilters": [
         {
           "action": "VIEW",
@@ -53,6 +57,7 @@
       ],
       "expo-sqlite",
       "./plugins/withConnectionPing",
+      "./plugins/withPlayRelease",
       "@react-native-community/datetimepicker",
       [
         "expo-notifications",

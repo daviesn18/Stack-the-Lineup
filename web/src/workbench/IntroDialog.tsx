@@ -97,7 +97,7 @@ function Shell({ label, onClose, children, footer }: { label: string; onClose():
   }, [onClose]);
   return (
     <div onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}
-      style={{ position: 'fixed', inset: 0, zIndex: 50, background: 'rgba(0,0,0,0.35)', display: 'grid', placeItems: 'center', padding: 24 }}>
+      style={{ position: 'fixed', inset: 0, zIndex: 50, background: 'rgba(0,0,0,0.35)', display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', placeItems: 'center', padding: 24 }}>
       <div role="dialog" aria-modal aria-label={label} className="pop"
         style={{ width: 520, maxWidth: '100%', maxHeight: 'calc(100vh - 48px)', background: '#fff', borderRadius: 16, overflow: 'hidden', display: 'flex', flexDirection: 'column', boxShadow: '0 16px 40px rgba(0,0,0,0.22)' }}>
         <div style={{ flex: 1, overflowY: 'auto', padding: '28px 28px 8px' }}>{children}</div>

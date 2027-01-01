@@ -48,7 +48,7 @@ function HeadCoach() {
       await change();
       await Promise.all([reload(), loadLink()]);
     } catch (e) {
-      if (e instanceof SharingError && e.kind === 'proRequired') proOnly('Sharing a team');
+      if (e instanceof SharingError && e.kind === 'proRequired') proOnly('shared_teams');
       else setError((e as Error).message);
     } finally {
       setBusy(false);
@@ -59,7 +59,7 @@ function HeadCoach() {
     if (result.action === Share.sharedAction) signal('sharing.account.linkCopied');
   };
   const create = () => {
-    if (gate === 'locked') { proOnly('Sharing a team'); return; }
+    if (gate === 'locked') { proOnly('shared_teams'); return; }
     void run(async () => {
       setLink(await createInvite(teamId, 'editor'));
       signal('sharing.account.linkCreated');
