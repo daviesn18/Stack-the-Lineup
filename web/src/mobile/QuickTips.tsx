@@ -7,16 +7,17 @@ import { View } from 'react-native';
 import { usePalette } from '@/ui/kit';
 import { Text } from '@/ui/text';
 
-import { Form, Line, Section, TierPill } from './parts';
+import { Line, Section, TierPill } from './parts';
+import { Pane } from './settingsFrame';
 
 const TIPS: [tab: string, tips: string[]][] = [
   ['Players', [
     'Add players one at a time, paste a list of names, or import a GameChanger CSV.',
     'Tag each player\'s positions Strength, Capable, Emergency or Never. Auto-Fill works down that list and never assigns Never.',
-    'Tap your team name to set its name, color and game length. The name and color print on every PDF.',
-    'Fair play and pitching rules are in team settings, and each team has its own. Your rec team and travel team can run different rules.',
+    'Tap your team name to open its settings: name, color, game length, rules and coaches. The name and color print on every PDF.',
+    'Each team has its own fair play rules and pitch counts in Settings. Your rec team and travel team can run different rules.',
     'Coaches sends your assistants an invite link. They can build positions, and you finalize.',
-    'Export team file, in team settings, saves a backup you can import later or on another phone.',
+    'Backup and delete, on a team in Settings, saves a copy you can import later or on another phone.',
     'Sign in with the same account at app.stackthelineup.com to plan on your computer.',
   ]],
   ['Lineup', [
@@ -50,10 +51,10 @@ const TIERS = [
   ['Emergency', 'Only if nothing else is available'], ['Never', 'Never assigned'],
 ] as const;
 
-export function QuickTipsForm({ onClose }: { onClose(): void }) {
+export function QuickTipsPage() {
   const c = usePalette();
   return (
-    <Form title="Quick tips" dirty={false} onClose={onClose}>
+    <Pane title="Quick tips">
       {TIPS.map(([tab, tips]) => (
         <Section key={tab} title={tab}>
           {tips.map((t, i) => <Line key={t} first={i === 0}><Text style={{ flex: 1, color: c.ink, fontSize: 15, lineHeight: 21 }}>{t}</Text></Line>)}
@@ -67,6 +68,6 @@ export function QuickTipsForm({ onClose }: { onClose(): void }) {
           </Line>
         ))}
       </Section>
-    </Form>
+    </Pane>
   );
 }

@@ -11,9 +11,8 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { accountTitle } from '@/data/accountLabel';
 import { signal } from '@/data/analytics';
 import { useAuth } from '@/data/auth';
-import { isOwner, ownerDisplayName } from '@/data/sharing';
+import { isOwner } from '@/data/sharing';
 import { buildLabel, openSupportEmail } from '@/data/support';
-import { listTeams } from '@/data/teams';
 import { TeamProvider, useTeam, type TeamData } from '@/data/teamStore';
 
 import { AccountPage } from './AccountPage';
@@ -25,13 +24,7 @@ import { SUB } from './Shell';
 import { useWorkbench, type SettingsPlace, type SettingsSection } from './state';
 import { TeamPages } from './TeamSettingsPages';
 import { C } from './theme';
-
-interface ListedTeam { id: string; name: string; colorHex: string; sharedBy: string | null; coachCount: number }
-
-const listed = (d: TeamData): ListedTeam => ({
-  id: d.team.id, name: d.team.name, colorHex: d.team.colorHex,
-  sharedBy: isOwner(d.access) ? null : ownerDisplayName(d.access), coachCount: d.access.coaches.length,
-});
+import { useSettingsTeams, type ListedTeam } from './useSettingsTeams';
 
 export interface SettingsProps {
   place: SettingsPlace;
@@ -64,38 +57,16 @@ export function SettingsScreen({ demo, demoTeams }: { demo?: boolean; demoTeams?
 
 export function Settings({ place, onPlace, onBack, backTo, leave, setProblems, toast, onTour, open, openRoster, demo, demoTeams }: SettingsProps) {
   const router = useRouter();
-  const [fetched, setFetched] = useState<ListedTeam[] | null>(null);
-  const [listError, setListError] = useState(false);
-  // The open team and any other that's been visited, as they are now: the list was read once.
-  const [live, setLive] = useState<Record<string, ListedTeam>>({});
+  const { teams, loading, failed, seen, forget } = useSettingsTeams({ open, demo, demoTeams });
   const [saveError, setSaveError] = useState<string | null>(null);
   const openId = open?.team.id;
 
-  useEffect(() => {
-    if (demo) return;
-    let on = true;
-    listTeams().then((t) => { if (on) setFetched(t); }, () => { if (on) setListError(true); });
-    return () => { on = false; };
-  }, [demo]);
-
-  const teams = useMemo(() => {
-    const all = fetched ?? (demoTeams ?? []).map(listed);
-    const mine = open ? listed(open) : null;
-    const list = mine && !all.some((t) => t.id === mine.id) ? [mine, ...all] : all;
-    return list.map((t) => (t.id === mine?.id ? mine : live[t.id] ?? t));
-  }, [fetched, demoTeams, open, live]);
-
-  const seen = useCallback((d: TeamData) => {
-    const t = listed(d);
-    setLive((l) => (JSON.stringify(l[t.id]) === JSON.stringify(t) ? l : { ...l, [t.id]: t }));
-  }, []);
-
   const onGone = useCallback((id: string) => {
     if (id === openId) { router.replace('/'); return; }
-    setFetched((t) => t?.filter((x) => x.id !== id) ?? t);
+    forget(id);
     onPlace(openId ? { page: 'team', teamId: openId, section: 'team' } : { page: 'account' });
     toast('Team removed');
-  }, [openId, onPlace, router, toast]);
+  }, [openId, onPlace, router, toast, forget]);
 
   const isOpenTeam = place.page === 'team' && place.teamId === openId;
   const context = useMemo<SettingsContext>(() => ({
@@ -114,7 +85,7 @@ export function Settings({ place, onPlace, onBack, backTo, leave, setProblems, t
   return (
     <SettingsProvider value={context}>
       <div className="set-root" style={{ flex: 1, display: 'flex', minWidth: 0, minHeight: 0 }}>
-        <SettingsList teams={teams} loading={!fetched && !listError && !demo} failed={listError} place={place} onPlace={onPlace}
+        <SettingsList teams={teams} loading={loading} failed={failed} place={place} onPlace={onPlace}
           onBack={onBack} backTo={backTo} onTour={onTour} open={open} />
         <div ref={page} className="set-main" style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
           {saveError && (

@@ -152,7 +152,7 @@ export class LineupSync<D extends SyncData> {
 
   /** Fetches the team again, keeping any waiting changes. */
   refresh(): Promise<void> {
-    return this.add(() => { this.behind = true; return this.catchUp(); });
+    return this.add(() => { this.behind = true; this.report(); return this.catchUp(); });
   }
 
   /** The app came back to the front: try now rather than at the next retry. */

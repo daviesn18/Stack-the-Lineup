@@ -3,7 +3,7 @@ import { applyLittleLeaguePreset } from '@/core/pitching';
 import type { TeamInfo } from '@/data/teamStore';
 
 import {
-  missingAgesNote, changeCount, clampToGame, draftFromTeam, draftProblems, nextBracket, positionsCleared, railStatus, rulesOn, savable, teamFromDraft, teamWithChanges, tierCells, unfinished,
+  missingAgesNote, changeCount, clampToGame, draftFromTeam, draftProblems, littleLeagueRows, nextBracket, positionsCleared, savable, teamFromDraft, teamSummary, teamWithChanges, tierCells, unfinished,
   type BracketRow,
 } from '../teamSettings';
 
@@ -27,12 +27,11 @@ describe('team settings draft', () => {
     const t = team();
     const d = { ...draftFromTeam(t), fp: false };
     const paused = teamFromDraft(t, d);
-    expect(rulesOn(paused.fairPlayConfig)).toBe(0);
+    expect(teamSummary(paused).fair).toBe('Off');
     expect(paused.fairPlayConfig.pausedRules?.minimumFieldingInnings).toBe(4);
     const again = draftFromTeam(paused);
     expect(again.fp).toBe(false);
     expect(again.fair.minimumFieldingInnings).toBe(4);
-    expect(railStatus(again).fair).toBe('Paused');
     const resumed = teamFromDraft(paused, { ...again, fp: true });
     expect(resumed.fairPlayConfig).toEqual(t.fairPlayConfig);
   });
@@ -54,7 +53,7 @@ describe('team settings draft', () => {
     const d = draftFromTeam(fromPhone);
     expect(d.fp).toBe(true);
     expect(d.fair).toEqual(fair);
-    expect(railStatus(d).fair).not.toBe('Paused');
+    expect(teamSummary(fromPhone).fair).toBe('Custom');
     expect(teamFromDraft(fromPhone, { ...d, name: 'Renamed' }).fairPlayConfig).toEqual(fair);
   });
 
@@ -79,11 +78,20 @@ describe('team settings draft', () => {
     expect(f.catcherToPitcherThreshold).toBe(4);
   });
 
-  it('rail status for pitching', () => {
-    const d = draftFromTeam(team());
-    expect(railStatus(d).pitch).toBe('Rest days only');
-    expect(railStatus({ ...d, cap: true, capN: 100 }).pitch).toBe('100 per week cap');
-    expect(railStatus({ ...d, pc: false }).pitch).toBe('Paused');
+  it('sums up how a team plays in the iPhone\'s words', () => {
+    const t = { ...team(), gameInningCount: 6, fairPlayConfig: defaultFairPlayConfig() };
+    const d = draftFromTeam(t);
+    const after = (c: Partial<typeof d>) => teamSummary(teamFromDraft(t, { ...d, ...c }));
+    expect(after({}).format).toBe('6 innings, 9 fielders');
+    expect(after({ fair: { ...d.fair, noPitcher: true, outfielderCount: 4 } })).toMatchObject({ format: '6 innings, 9 fielders', fair: 'Default' });
+    expect(after({ gameLen: 3, fair: clampToGame(d.fair, 3) }).fair).toBe('Default');
+    expect(after({ fair: { ...d.fair, equalBenchTime: true } }).fair).toBe('Custom');
+    expect(after({ fp: false }).fair).toBe('Off');
+    const preset = { pc: true, cap: false, brackets: littleLeagueRows() };
+    expect(after(preset).pitch).toBe('Little League');
+    expect(after({ ...preset, cap: true }).pitch).toBe('Custom');
+    expect(after({ ...preset, brackets: preset.brackets.slice(1) }).pitch).toBe('Custom');
+    expect(after({ ...preset, pc: false }).pitch).toBe('Off');
   });
 });
 
