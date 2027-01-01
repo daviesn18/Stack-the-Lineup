@@ -90,6 +90,11 @@ extension Team {
         return rules == rules.resetToDefaults().limited(toInnings: gameInningCount) ? "Default" : "Custom"
     }
 
+    /// "6 innings. Fair play on."
+    var playsSummary: String {
+        "\(gameInningCount) innings. Fair play \(fairPlayConfig.hasRuleOn ? "on" : "off")."
+    }
+
     /// Off, Little League (the preset, untouched) or Custom.
     var pitchingSummary: String {
         guard pitchingConfig.rulesEnabled else { return "Off" }
@@ -816,7 +821,7 @@ struct AddTeamPage: View {
         .navigationTitle("Add a Team")
         .navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $addingTeam, onDismiss: openAdded) {
-            TeamFormView(mode: .add)
+            TeamFormView()
                 .environmentObject(purchaseManager)
         }
         .modifier(TeamFilePicker(isPresented: $pickingFile, purpose: .add, onDone: openAdded))

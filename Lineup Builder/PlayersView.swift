@@ -25,11 +25,9 @@ struct PlayersView: View {
 
     @State private var showingAddPlayer = false
     @State private var playerToEdit: Player?
-    @State private var showingClearConfirmation = false
-    @State private var showingSettings = false
+    @Environment(SettingsPresenter.self) private var settings
     @State private var showingTips = false
     @State private var showingAddTeam = false
-    @State private var showingTeamSettings = false
     @State private var showingTeamSwitcher = false
 
     // Bulk add flow
@@ -98,19 +96,12 @@ struct PlayersView: View {
             .sheet(item: $playerToEdit) { player in
                 PlayerFormView(mode: .edit(player))
             }
-            .sheet(isPresented: $showingSettings) {
-                SettingsView()
-            }
             .sheet(isPresented: $showingTips) {
                 PageTipsView(page: .players)
             }
             .sheet(isPresented: $showingAddTeam) {
-                TeamFormView(mode: .add)
+                TeamFormView()
                     .environmentObject(purchaseManager)
-            }
-            // The same team page the gear leads to, one step in.
-            .sheet(isPresented: $showingTeamSettings) {
-                SettingsView(openTeam: store.activeTeam.id)
             }
             .sheet(isPresented: $showingTeamSwitcher) {
                 TeamSwitcherSheet(
@@ -183,8 +174,6 @@ struct PlayersView: View {
             teamCardSection
             playerRowsSection
             emptyStateSection
-            // On iPhone this is in Settings, on the team's Backup page.
-            if horizontalSizeClass == .regular { clearAllSection }
         }
     }
 
@@ -218,7 +207,7 @@ struct PlayersView: View {
     private var teamCardSection: some View {
         Section {
             TeamCardView(
-                onSettings: { showingTeamSettings = true },
+                onSettings: { settings.show([.team(store.activeTeam.id)]) },
                 onSwitch: { showingTeamSwitcher = true },
                 onAddTeam: { showingAddTeam = true }
             )
@@ -278,31 +267,6 @@ struct PlayersView: View {
                     .listRowBackground(Color.clear)
             } else {
                 addFirstPlayers
-            }
-        }
-    }
-
-    @ViewBuilder
-    private var clearAllSection: some View {
-        if !store.players.isEmpty && !isReadOnly {
-            Section {
-                Button(role: .destructive) {
-                    showingClearConfirmation = true
-                } label: {
-                    HStack {
-                        Spacer()
-                        Label("Clear All Players", systemImage: "person.slash")
-                        Spacer()
-                    }
-                }
-                .confirmationDialog("Clear All Players", isPresented: $showingClearConfirmation, titleVisibility: .visible) {
-                    Button("Clear All Players", role: .destructive) {
-                        store.clearAllPlayers()
-                    }
-                    Button("Cancel", role: .cancel) {}
-                } message: {
-                    Text("This will remove all players and clear the entire lineup. This cannot be undone.")
-                }
             }
         }
     }
@@ -440,7 +404,7 @@ struct PlayersView: View {
                 // dashboard header, so this is iPhone only.
                 if horizontalSizeClass != .regular {
                     Button {
-                        showingSettings = true
+                        settings.show()
                     } label: {
                         SettingsToolbarIcon(signedOut: account.isLoaded && !account.isSignedIn)
                     }
@@ -521,12 +485,6 @@ private struct TeamCardView: View {
     let onSwitch: () -> Void
     let onAddTeam: () -> Void
 
-    /// "6 innings. Fair play on."
-    private var summary: String {
-        let team = store.activeTeam
-        return "\(team.gameInningCount) innings. Fair play \(team.fairPlaySummary == "Off" ? "off" : "on")."
-    }
-
     var body: some View {
         VStack(spacing: 0) {
             // Header row: swatch + name open team settings; divider; switch.
@@ -547,7 +505,7 @@ private struct TeamCardView: View {
                                 .font(.title3.weight(.bold))
                                 .foregroundStyle(.primary)
                                 .lineLimit(1)
-                            Text(summary)
+                            Text(store.activeTeam.playsSummary)
                                 .font(.footnote)
                                 .foregroundStyle(.secondary)
                         }
@@ -796,102 +754,21 @@ private struct TeamSwitcherSheet: View {
 
 // MARK: - Team Form
 
-enum TeamFormMode {
-    case add
-    case edit(UUID)
-}
-
+/// Starts a new team. An existing one is edited in Settings.
 struct TeamFormView: View {
     @EnvironmentObject var store: LineupStore
-    @EnvironmentObject var purchaseManager: PurchaseManager
     @Environment(\.dismiss) var dismiss
-
-    let mode: TeamFormMode
 
     @State private var teamName: String = ""
     @State private var teamColor: Color = .blue
     @State private var gameInningCount: Int = 7
-    @State private var coachName: String = ""
-    @State private var showingDeleteConfirmation = false
-    @State private var showingShortenConfirmation = false
-    @State private var showingFairPlayRules = false
-    @State private var showingPitchingRules = false
-    @State private var pendingInningCount: Int = 7
-    @State private var teamExportShareItem: TeamExportShareItem?
-    @State private var showingTeamFilePicker = false
-    @State private var pendingTeamImport: TeamImporter.ImportedTeam? = nil
-    @State private var teamImportError: String? = nil
-    @State private var showingSharedTeamsPaywall = false
-    @State private var showingMoveConfirmation = false
-    @State private var moveOutcome: MoveOutcome?
-    @State private var savingName = false
-    @State private var nameError: String?
 
-    /// What the coach is told when a move to the account ends.
-    private struct MoveOutcome: Identifiable {
-        let id = UUID()
-        let title: String
-        let message: String
-    }
-
-    /// Trailing text on the Assistant Coaches row ("Not shared", "2 coaches").
-    /// Nil until TeamSharingView has read the real state from CloudKit — the row
-    /// simply shows no subtitle until then rather than guessing. TeamSharingView
-    /// writes through this binding, so popping back from it never leaves a
-    /// stale count behind.
-    @State private var shareSummary: String? = nil
-
-    private struct TeamExportShareItem: Identifiable {
-        let id = UUID()
-        let data: Data
-        let filename: String
-    }
-
-    /// True when this team came from another coach rather than being owned here.
-    private func isReceivedTeam(_ id: UUID) -> Bool {
-        store.teams.first(where: { $0.id == id })?.isSharedParticipant ?? false
-    }
-
-    /// "Assistant Coaches" is the owner's framing. A coach who was invited isn't
-    /// managing assistants — they are one.
-    private func sharingRowTitle(_ id: UUID) -> String {
-        isReceivedTeam(id) ? "Shared With You" : "Assistant Coaches"
-    }
-
-    private var assignedInningsInLineup: Int {
-        guard isEditing, case .edit(let id) = mode,
-              let team = store.teams.first(where: { $0.id == id }) else { return 0 }
-        return team.lineup.innings.enumerated().reversed().first { _, inning in
-            !inning.assignments.isEmpty
-        }.map { $0.offset + 1 } ?? 0
-    }
-
-    /// A shared account team this coach doesn't own: its settings are the
-    /// head coach's (Merge 4, decision 1).
-    private var settingsLockedTo: String? {
-        guard case .edit(let id) = mode, let a = store.access(for: id), !a.canChangeSettings else { return nil }
-        return a.ownerDisplayName
-    }
-
-    /// Joined someone else's account team: leaving replaces deleting.
-    private var isJoinedAccountTeam: Bool {
-        guard case .edit(let id) = mode, let a = store.access(for: id) else { return false }
-        return !a.isOwner
-    }
-
-    var isEditing: Bool {
-        if case .edit = mode { return true }
-        return false
-    }
-
-    var title: String {
-        isEditing ? "Edit Team" : "New Team"
-    }
+    private var trimmedName: String { teamName.trimmingCharacters(in: .whitespaces) }
 
     var body: some View {
         NavigationStack {
             Form {
-                Section {
+                Section("Team Info") {
                     HStack {
                         Text("Team Name")
                         Spacer()
@@ -899,544 +776,30 @@ struct TeamFormView: View {
                             .multilineTextAlignment(.trailing)
                             .autocorrectionDisabled()
                     }
-                    .disabled(settingsLockedTo != nil)
-
                     ColorPicker("Team Color", selection: $teamColor, supportsOpacity: false)
-                        .disabled(settingsLockedTo != nil)
-
-                    // Coach Name — used to attribute lineup finalization in shared teams.
-                    // Pre-filled from the device name on first launch; editable here.
-                    // On a joined account team it's the name this coach goes by
-                    // there, and the one thing here they can change.
-                    if isEditing {
-                        HStack {
-                            Text("Your Name")
-                            Spacer()
-                            TextField("Coach name", text: $coachName)
-                                .multilineTextAlignment(.trailing)
-                                .textInputAutocapitalization(.words)
-                                .autocorrectionDisabled()
-                        }
-                    }
-                } header: {
-                    Text("Team Info")
-                } footer: {
-                    if isJoinedAccountTeam {
-                        Text("The other coaches see your name on the team and on lineups you finalize.")
-                    }
                 }
-
-                Section {
+                Section("Game Settings") {
                     Picker("Game Length", selection: $gameInningCount) {
                         ForEach(3...9, id: \.self) { count in
                             Text("\(count) innings").tag(count)
                         }
                     }
-
-                    // Fair Play Rules — only available when editing an existing team
-                    if isEditing, case .edit(let id) = mode {
-                        Button {
-                            showingFairPlayRules = true
-                        } label: {
-                            HStack {
-                                Text("Fair Play Rules")
-                                    .foregroundColor(settingsLockedTo == nil ? .primary : .secondary)
-                                Spacer()
-                                Image(systemName: "chevron.right")
-                                    .font(.caption)
-                                    .foregroundColor(.secondary)
-                            }
-                        }
-                        .sheet(isPresented: $showingFairPlayRules) {
-                            FairPlayRulesView(teamID: id)
-                        }
-
-                        Button {
-                            showingPitchingRules = true
-                        } label: {
-                            HStack {
-                                Text("Pitching Rules")
-                                    .foregroundColor(settingsLockedTo == nil ? .primary : .secondary)
-                                Spacer()
-                                Image(systemName: "chevron.right")
-                                    .font(.caption)
-                                    .foregroundColor(.secondary)
-                            }
-                        }
-                        .sheet(isPresented: $showingPitchingRules) {
-                            PitchingRulesView(teamID: id)
-                        }
-                    }
-                } header: {
-                    Text("Game Settings")
-                } footer: {
-                    if let owner = settingsLockedTo {
-                        Text("Only \(owner) can change team settings.")
-                    } else {
-                        Text("Past archived games keep their original inning count.")
-                    }
-                }
-                .disabled(settingsLockedTo != nil)
-
-                // Account (Merge 1): signed in only. A received team isn't
-                // the coach's to move, so it gets no row.
-                if isEditing, case .edit(let id) = mode,
-                   store.accountSync != nil, !isReceivedTeam(id) {
-                    accountSection(id)
-                }
-
-                // Backup & Transfer — only in edit mode
-                if isEditing, case .edit(let id) = mode {
-                    Section {
-                        Button {
-                            exportTeamFile(id: id)
-                        } label: {
-                            HStack {
-                                Label("Export Team File", systemImage: "square.and.arrow.up")
-                                    .foregroundColor(.primary)
-                                Spacer()
-                            }
-                        }
-
-                        // Players only (moved here from the Players toolbar,
-                        // where it sat beside the full team export).
-                        if !(store.teams.first(where: { $0.id == id })?.players.isEmpty ?? true) {
-                            Button {
-                                exportRoster(id: id)
-                            } label: {
-                                HStack {
-                                    Label("Export Roster Only", systemImage: "person.3")
-                                        .foregroundColor(.primary)
-                                    Spacer()
-                                }
-                            }
-                        }
-
-                        Button {
-                            showingTeamFilePicker = true
-                        } label: {
-                            HStack {
-                                Label("Import Team File", systemImage: "square.and.arrow.down")
-                                    .foregroundColor(.primary)
-                                Spacer()
-                            }
-                        }
-
-                    } header: {
-                        Text("Backup & Transfer")
-                    } footer: {
-                        Text("Export a .stlteam file to back the team up, or move it to another device. The roster file holds players only, to start another team.")
-                    }
-
-                    // Assistant Coaches — one row into TeamSharingView, which owns
-                    // invite, participants, link access, and stop sharing.
-                    //
-                    // Deliberately not two rows. "Share Team" and "Manage Access"
-                    // used to sit side by side here, both calling createShare(), and
-                    // both gated on `ckRecordName != nil` — which only means the team
-                    // reached iCloud, not that it was ever shared. Every synced team
-                    // therefore read "Shared" and offered access management for a
-                    // share that did not exist.
-                    //
-                    // Account teams aren't shared through CloudKit (Merge 1
-                    // slice 5): co-coaching on the account comes later, so the
-                    // row is replaced with a note rather than vanishing.
-                    if store.accountTeamIDs.contains(id) {
-                        accountSharingSection(id)
-                    } else if !store.isCloudKitShareable(id) && !isReceivedTeam(id) {
-                        Section {
-                            Label("Assistant Coaches", systemImage: "person.2")
-                                .foregroundColor(.secondary)
-                        } header: {
-                            Text("Sharing")
-                        } footer: {
-                            Text("Sharing with assistant coaches isn't available for teams in your account yet.")
-                        }
-                    } else {
-                        Section {
-                            // A received team is never paywalled here. Pro buys the
-                            // ability to *share* a team; this row is the only place an
-                            // invited coach can find out who invited them and what
-                            // they're allowed to do, and locking that behind a
-                            // purchase would withhold an answer about access the coach
-                            // already has.
-                            if purchaseManager.isPro || isReceivedTeam(id) {
-                                NavigationLink {
-                                    TeamSharingView(teamID: id, summary: $shareSummary)
-                                } label: {
-                                    HStack {
-                                        Label(sharingRowTitle(id), systemImage: "person.2")
-                                            .foregroundColor(.primary)
-                                        Spacer()
-                                        if let summary = shareSummary {
-                                            Text(summary)
-                                                .font(.caption)
-                                                .foregroundColor(.secondary)
-                                        }
-                                    }
-                                }
-                                .tourTip(Tour.secondGame.currentTip as? ShareTeamTip, arrowEdge: .top)
-                            } else {
-                                Button {
-                                    showingSharedTeamsPaywall = true
-                                } label: {
-                                    HStack {
-                                        Label("Assistant Coaches", systemImage: "person.2")
-                                            .foregroundColor(.primary)
-                                        Spacer()
-                                        Image(systemName: "lock.fill")
-                                            .font(.caption)
-                                            .foregroundColor(.secondary)
-                                    }
-                                }
-                                .tourTip(Tour.secondGame.currentTip as? ShareTeamTip, arrowEdge: .top)
-                            }
-                        } header: {
-                            Text("Sharing")
-                        } footer: {
-                            Text(isReceivedTeam(id)
-                                 ? "This team was shared with you by another coach."
-                                 : "Share your team with an assistant coach — they can build positions, you finalize.")
-                        }
-                    }
-                }
-
-                // Delete option — only in edit mode, only if more than 1 team exists
-                if isEditing && store.teams.count > 1 {
-                    Section {
-                        Button(role: .destructive) {
-                            showingDeleteConfirmation = true
-                        } label: {
-                            HStack {
-                                Spacer()
-                                if isJoinedAccountTeam {
-                                    Label("Leave Team", systemImage: "rectangle.portrait.and.arrow.right")
-                                } else {
-                                    Label("Delete Team", systemImage: "trash")
-                                }
-                                Spacer()
-                            }
-                        }
-                        // Anchor the dialog to the button itself, not the whole Form
-                        .confirmationDialog(isJoinedAccountTeam ? "Leave Team?" : "Delete Team?",
-                                            isPresented: $showingDeleteConfirmation, titleVisibility: .visible) {
-                            Button(isJoinedAccountTeam ? "Leave Team" : "Delete Team", role: .destructive) {
-                                if case .edit(let id) = mode {
-                                    // For a joined team this leaves it (the sync calls
-                                    // leave_team); the head coach's team is untouched.
-                                    store.deleteTeam(id: id)
-                                }
-                                dismiss()
-                            }
-                            Button("Cancel", role: .cancel) {}
-                        } message: {
-                            if isJoinedAccountTeam {
-                                Text("\"\(teamName)\" leaves this device and your account. The head coach can invite you again.")
-                            } else {
-                                Text("This will permanently delete \"\(teamName)\" and all its data.")
-                            }
-                        }
-                    } footer: {
-                        if isJoinedAccountTeam {
-                            Text("You'll lose access on every device. The team, its players and history stay with the head coach.")
-                        } else {
-                            Text("Deleting a team removes all its players, lineup, and game history. This cannot be undone.")
-                        }
-                    }
                 }
             }
-            .navigationTitle(title)
+            .navigationTitle("New Team")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    if savingName {
-                        ProgressView()
-                    } else {
-                        Button("Save") { save() }
-                            .disabled(teamName.trimmingCharacters(in: .whitespaces).isEmpty)
+                    Button("Save") {
+                        store.addTeam(name: trimmedName, color: teamColor, gameInningCount: gameInningCount)
+                        dismiss()
                     }
+                    .disabled(trimmedName.isEmpty)
                 }
             }
-            .confirmationDialog("Shorten game?", isPresented: $showingShortenConfirmation, titleVisibility: .visible) {
-                Button("Shorten to \(pendingInningCount) Innings", role: .destructive) {
-                    gameInningCount = pendingInningCount
-                    commitSave()
-                }
-                Button("Cancel", role: .cancel) {
-                    pendingInningCount = gameInningCount
-                }
-            } message: {
-                Text("Your current lineup has positions assigned through inning \(assignedInningsInLineup). Shortening to \(pendingInningCount) innings will remove those assignments. Past archived games are not affected.")
-            }
-            .fileImporter(
-                isPresented: $showingTeamFilePicker,
-                allowedContentTypes: [.init(filenameExtension: "stlteam") ?? .data],
-                allowsMultipleSelection: false
-            ) { result in
-                handleTeamFileImport(result)
-            }
-            .sheet(item: $teamExportShareItem) { item in
-                ShareSheet(items: [item.data], filename: item.filename)
-            }
-            .sheet(item: $pendingTeamImport) { imported in
-                TeamImportView(imported: imported) { _ in
-                    dismiss()
-                }
-                .environmentObject(store)
-                .environmentObject(purchaseManager)
-            }
-            .alert(item: $moveOutcome) { outcome in
-                Alert(title: Text(outcome.title), message: Text(outcome.message),
-                      dismissButton: .default(Text("OK")))
-            }
-            .alert("Couldn't Import Team", isPresented: .constant(teamImportError != nil)) {
-                Button("OK") { teamImportError = nil }
-            } message: {
-                Text(teamImportError ?? "")
-            }
-            .alert("Couldn't Save Your Name", isPresented: .constant(nameError != nil)) {
-                Button("OK") { nameError = nil }
-            } message: {
-                Text(nameError ?? "")
-            }
-            .fullScreenCover(isPresented: $showingSharedTeamsPaywall) {
-                ProGate(source: "shared_teams", navTitle: "Shared Teams")
-                    .environmentObject(purchaseManager)
-            }
-            .onAppear {
-                if case .edit(let id) = mode,
-                   let team = store.teams.first(where: { $0.id == id }) {
-                    teamName = team.name
-                    teamColor = team.color
-                    gameInningCount = team.gameInningCount
-                    // A joined team's coachName is the head coach's.
-                    coachName = isJoinedAccountTeam ? (store.access(for: id)?.myName ?? "") : team.coachName
-                }
-            }
-            .task {
-                // Resolve the row's subtitle from CloudKit rather than inferring
-                // it from ckRecordName. Only for Pro — a free coach can't share,
-                // so there is nothing to look up and no reason to hit the network.
-                guard case .edit(let id) = mode,
-                      purchaseManager.isPro || isReceivedTeam(id),
-                      let team = store.teams.first(where: { $0.id == id }) else { return }
-                shareSummary = try? await CloudKitManager.shared.shareInfo(for: team).summary
-            }
-        }
-    }
-
-    private func save() {
-        if isJoinedAccountTeam, case .edit(let id) = mode {
-            saveMyName(teamID: id)
-            return
-        }
-        if isEditing,
-           case .edit(let id) = mode,
-           let team = store.teams.first(where: { $0.id == id }),
-           gameInningCount < team.gameInningCount,
-           assignedInningsInLineup > gameInningCount {
-            pendingInningCount = gameInningCount
-            gameInningCount = team.gameInningCount
-            showingShortenConfirmation = true
-            return
-        }
-        commitSave()
-    }
-
-    /// On a joined team the rest is the head coach's, so Save sends only this
-    /// coach's name. The sheet stays open if it can't be saved.
-    private func saveMyName(teamID: UUID) {
-        guard let name = AccountSharing.nameToSave(coachName, current: store.access(for: teamID)?.myName) else {
-            dismiss()
-            return
-        }
-        savingName = true
-        Task {
-            do {
-                try await AccountSharing.setMyName(team: teamID, name: name)
-                Analytics.signal("sharing.account.nameChanged")
-                await store.syncAccountAndWait()
-                dismiss()
-            } catch {
-                nameError = error.localizedDescription
-            }
-            savingName = false
-        }
-    }
-
-    private func commitSave() {
-        let trimmed = teamName.trimmingCharacters(in: .whitespaces)
-        switch mode {
-        case .add:
-            store.addTeam(name: trimmed, color: teamColor, gameInningCount: gameInningCount)
-        case .edit(let id):
-            store.updateTeamDetails(
-                id: id,
-                name: trimmed,
-                color: teamColor,
-                coachName: coachName.trimmingCharacters(in: .whitespaces),
-                gameInningCount: gameInningCount
-            )
-        }
-        dismiss()
-    }
-
-    // MARK: - Account
-
-    /// Assistant coaches on an account team (Merge 4). The head coach needs Pro
-    /// to invite; a coach who joined always sees who shared it and can leave.
-    @ViewBuilder
-    private func accountSharingSection(_ id: UUID) -> some View {
-        let access = store.access(for: id)
-        Section {
-            // An already-shared team stays manageable after the owner's Pro
-            // lapses (decision 3): removing coaches and stopping sharing are free.
-            if purchaseManager.isPro || access.map({ !$0.isOwner || $0.isShared }) ?? false {
-                NavigationLink {
-                    AccountSharingView(teamID: id)
-                } label: {
-                    HStack {
-                        Label(access?.isOwner == false ? "Shared with You" : "Assistant Coaches", systemImage: "person.2")
-                            .foregroundColor(.primary)
-                        Spacer()
-                        if let access, access.isOwner, access.isShared {
-                            Text(access.coaches.count == 1 ? "1 coach" : "\(access.coaches.count) coaches")
-                                .font(.caption)
-                                .foregroundColor(.secondary)
-                        }
-                    }
-                }
-            } else {
-                Button {
-                    showingSharedTeamsPaywall = true
-                } label: {
-                    HStack {
-                        Label("Assistant Coaches", systemImage: "person.2")
-                            .foregroundColor(.primary)
-                        Spacer()
-                        Image(systemName: "lock.fill")
-                            .font(.caption)
-                            .foregroundColor(.secondary)
-                    }
-                }
-            }
-        } header: {
-            Text("Sharing")
-        }
-    }
-
-    @ViewBuilder
-    private func accountSection(_ id: UUID) -> some View {
-        Section {
-            if store.accountTeamIDs.contains(id) && store.movingTeamID != id {
-                Label("In Your Account", systemImage: "checkmark.icloud")
-                    .foregroundColor(.primary)
-            } else if store.isMovedElsewhere(id) {
-                Label("Moved to an Account", systemImage: "icloud.and.arrow.up")
-                    .foregroundColor(.secondary)
-            } else if store.movingTeamID == id {
-                HStack(spacing: 10) {
-                    ProgressView()
-                    Text("Moving to Your Account…")
-                        .foregroundColor(.secondary)
-                }
-            } else {
-                // contentShape + onTapGesture: a plain Button as a Form row
-                // can silently not fire.
-                Label("Move to My Account", systemImage: "icloud.and.arrow.up")
-                    .foregroundColor(store.movingTeamID == nil ? .accentColor : .secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .contentShape(Rectangle())
-                    .onTapGesture {
-                        guard store.movingTeamID == nil else { return }
-                        showingMoveConfirmation = true
-                    }
-                    .confirmationDialog("Move \"\(teamName)\" to Your Account?",
-                                        isPresented: $showingMoveConfirmation,
-                                        titleVisibility: .visible) {
-                        Button("Move to My Account") { startMove(id) }
-                        Button("Cancel", role: .cancel) {}
-                    } message: {
-                        Text("Your players, lineups, and game history are copied to your account and checked before anything changes. A backup stays on this device. If the move can't be confirmed, your team stays where it is.")
-                    }
-            }
-        } header: {
-            Text("Account")
-        } footer: {
-            Text(store.access(for: id).map { !$0.isOwner } == true
-                 ? "\(store.access(for: id)!.ownerDisplayName) shared this team with your account. It stays in theirs."
-                 : store.accountTeamIDs.contains(id) && store.movingTeamID != id
-                 ? "This team is saved to your Stack the Lineup account."
-                 : store.isMovedElsewhere(id)
-                 ? "This team was moved to an account on another device. This copy is read-only."
-                 : "Save this team to your Stack the Lineup account so it's there wherever you sign in.")
-        }
-    }
-
-    private func startMove(_ id: UUID) {
-        Task {
-            let result = await store.moveTeamToAccount(id)
-            switch result {
-            case .moved:
-                moveOutcome = MoveOutcome(title: "Team Moved",
-                                          message: "\"\(teamName)\" is now saved to your account.")
-            case .blocked(let block):
-                moveOutcome = MoveOutcome(title: "Can't Move This Team", message: block.message)
-            case .failed(let message):
-                moveOutcome = MoveOutcome(title: "Team Not Moved", message: message)
-            }
-        }
-    }
-
-    // MARK: - Backup & Transfer
-
-    private func exportTeamFile(id: UUID) {
-        guard let team = store.teams.first(where: { $0.id == id }),
-              let data = TeamExporter.export(team: team) else { return }
-        let filename = TeamExporter.filename(teamName: team.name)
-        teamExportShareItem = TeamExportShareItem(data: data, filename: filename)
-        Analytics.signal("team.exported", parameters: [
-            "player_count": "\(team.players.count)",
-            "game_count": "\(team.gameLogs.count)"
-        ])
-    }
-
-    private func exportRoster(id: UUID) {
-        guard let team = store.teams.first(where: { $0.id == id }),
-              let data = RosterExporter.export(players: team.players, teamName: team.name) else { return }
-        let filename = RosterExporter.filename(teamName: team.name)
-        teamExportShareItem = TeamExportShareItem(data: data, filename: filename)
-        Analytics.signal("roster.export.completed", parameters: [
-            "playerCount": "\(team.players.count)"
-        ])
-    }
-
-    private func handleTeamFileImport(_ result: Result<[URL], Error>) {
-        switch result {
-        case .success(let urls):
-            guard let url = urls.first else { return }
-            let needsScope = url.startAccessingSecurityScopedResource()
-            defer { if needsScope { url.stopAccessingSecurityScopedResource() } }
-            do {
-                let data = try Data(contentsOf: url)
-                switch TeamImporter.parse(data: data) {
-                case .success(let imported):
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
-                        pendingTeamImport = imported
-                    }
-                case .failure(let err):
-                    Analytics.signal("team.import.failed", parameters: ["reason": "\(err)"])
-                    teamImportError = err.errorDescription ?? "Unknown error."
-                }
-            } catch {
-                Analytics.signal("team.import.failed", parameters: ["reason": "read_error"])
-                teamImportError = "Couldn't read the file. Try again."
-            }
-        case .failure:
-            break
         }
     }
 }

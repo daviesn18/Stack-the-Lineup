@@ -219,7 +219,7 @@ struct DuoPitchEligibilityPane: View {
     @EnvironmentObject var store: LineupStore
     @EnvironmentObject var purchaseManager: PurchaseManager
 
-    @State private var showingRules = false
+    @Environment(SettingsPresenter.self) private var settings
 
     private var config: PitchingConfig { store.pitchingConfig }
 
@@ -253,7 +253,7 @@ struct DuoPitchEligibilityPane: View {
                         .foregroundColor(.secondary)
                 }
                 Spacer(minLength: 8)
-                Button("Rules") { showingRules = true }
+                Button("Rules", action: openRules)
                     .font(.system(size: 14))
             }
 
@@ -288,14 +288,12 @@ struct DuoPitchEligibilityPane: View {
                     .foregroundColor(.secondary)
             }
         }
-        .sheet(isPresented: $showingRules) {
-            if let teamID = store.activeTeamID {
-                NavigationStack {
-                    PitchingRulesView(teamID: teamID)
-                }
-                .environmentObject(store)
-            }
-        }
+    }
+
+    /// Only the head coach can change them, so an assistant gets the team's page.
+    private func openRules() {
+        guard let id = store.activeTeamID else { return }
+        settings.show(store.canChangeTeamSettings(id) ? [.team(id), .pitching(id)] : [.team(id)], fullScreen: true)
     }
 
     // MARK: Row

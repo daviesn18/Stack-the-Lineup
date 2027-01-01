@@ -68,6 +68,7 @@ struct DuoDashboardView: View {
     @EnvironmentObject var store: LineupStore
     @EnvironmentObject var purchaseManager: PurchaseManager
     @EnvironmentObject var router: AppRouter
+    @Environment(SettingsPresenter.self) private var settings
 
     @State private var selectedTab: DetailTab = .players
     /// Nonce of the last route applied here, so a pending route is consumed once.
@@ -79,8 +80,6 @@ struct DuoDashboardView: View {
 
     @State private var showingScheduleImport = false
     @State private var scheduleImportToast: String?
-    @State private var showingSettings = false
-    @State private var showingEditTeam = false
     @State private var showingAddTeam = false
     @State private var showingTips = false
     @State private var pdfRequest: LineupPDFRequest?
@@ -122,7 +121,7 @@ struct DuoDashboardView: View {
                     HStack(spacing: 0) {
                         leftContent
                             .frame(width: left)
-                        gutter
+                        DuoGutter(fold: fold)
                         rightContent
                             .frame(maxWidth: .infinity)
                     }
@@ -168,18 +167,8 @@ struct DuoDashboardView: View {
             }
             .environmentObject(store)
         }
-        .sheet(isPresented: $showingEditTeam) {
-            TeamFormView(mode: .edit(store.activeTeamID ?? UUID()))
-                .environmentObject(store)
-                .environmentObject(purchaseManager)
-        }
         .sheet(isPresented: $showingAddTeam) {
-            TeamFormView(mode: .add)
-                .environmentObject(store)
-                .environmentObject(purchaseManager)
-        }
-        .sheet(isPresented: $showingSettings) {
-            SettingsView()
+            TeamFormView()
                 .environmentObject(store)
                 .environmentObject(purchaseManager)
         }
@@ -248,9 +237,9 @@ struct DuoDashboardView: View {
                 }
             }
             Button {
-                showingEditTeam = true
+                if let id = store.activeTeamID { settings.show([.team(id)], fullScreen: true) }
             } label: {
-                Label("Edit Team", systemImage: "pencil")
+                Label("\(store.activeTeam.displayName) Settings", systemImage: "gearshape")
             }
             Button {
                 showingAddTeam = true
@@ -328,28 +317,6 @@ struct DuoDashboardView: View {
     // MARK: Halves
 
     private var gutterWidth: CGFloat { fold.isActive ? fold.gutter : 1 }
-
-    /// A soft gutter while the device is folded; a hairline when it's flat.
-    /// Either way the halves stay where they are.
-    @ViewBuilder
-    private var gutter: some View {
-        if fold.isActive {
-            LinearGradient(
-                colors: [
-                    Color(red: 233 / 255, green: 233 / 255, blue: 238 / 255),
-                    Color(red: 217 / 255, green: 217 / 255, blue: 223 / 255),
-                    Color(red: 233 / 255, green: 233 / 255, blue: 238 / 255)
-                ],
-                startPoint: .leading,
-                endPoint: .trailing
-            )
-            .frame(width: fold.gutter)
-        } else {
-            Rectangle()
-                .fill(Color(.separator))
-                .frame(width: 1)
-        }
-    }
 
     @ViewBuilder
     private var leftContent: some View {
@@ -438,7 +405,7 @@ struct DuoDashboardView: View {
             }
 
             Button {
-                showingSettings = true
+                settings.show(fullScreen: true)
             } label: {
                 Label("Settings", systemImage: "gearshape.fill")
             }

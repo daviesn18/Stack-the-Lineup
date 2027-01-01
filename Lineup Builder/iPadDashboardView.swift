@@ -148,9 +148,8 @@ private struct iPadNavBar: View {
     @Binding var showingScheduleImport: Bool
     @Binding var scheduleImportToast: String?
 
-    @State private var showingEditTeam = false
     @State private var showingAddTeam = false
-    @State private var showingSettings = false
+    @Environment(SettingsPresenter.self) private var settings
     @State private var pdfRequest: LineupPDFRequest? = nil
 
     private var isReadOnly: Bool { store.activeTeam.isReadOnly }
@@ -197,9 +196,9 @@ private struct iPadNavBar: View {
                     }
                 }
                 Button {
-                    showingEditTeam = true
+                    if let id = store.activeTeamID { settings.show([.team(id)]) }
                 } label: {
-                    Label("Edit Team", systemImage: "pencil")
+                    Label("\(store.activeTeam.displayName) Settings", systemImage: "gearshape")
                 }
                 Button {
                     showingAddTeam = true
@@ -311,7 +310,7 @@ private struct iPadNavBar: View {
             }
 
             Button {
-                showingSettings = true
+                settings.show()
             } label: {
                 Image(systemName: "gearshape.fill")
                     .font(.title3)
@@ -330,18 +329,8 @@ private struct iPadNavBar: View {
         .padding(.horizontal, 20)
         .padding(.vertical, 10)
         .background(Color(.systemBackground))
-        .sheet(isPresented: $showingEditTeam) {
-            TeamFormView(mode: .edit(store.activeTeamID ?? UUID()))
-                .environmentObject(store)
-                .environmentObject(purchaseManager)
-        }
         .sheet(isPresented: $showingAddTeam) {
-            TeamFormView(mode: .add)
-                .environmentObject(store)
-                .environmentObject(purchaseManager)
-        }
-        .sheet(isPresented: $showingSettings) {
-            SettingsView()
+            TeamFormView()
                 .environmentObject(store)
                 .environmentObject(purchaseManager)
         }

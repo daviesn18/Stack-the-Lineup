@@ -13,6 +13,7 @@ struct ContentView: View {
     /// outside the view tree, potentially before this view is ever constructed.
     @ObservedObject private var router = AppRouter.shared
     @EnvironmentObject var purchaseManager: PurchaseManager
+    @State private var settings = SettingsPresenter()
     /// The invite sheet joins without asking (see JoinTeamSheet.autoJoin).
     @State private var inviteAutoJoin = false
     @Environment(\.horizontalSizeClass) var horizontalSizeClass
@@ -119,6 +120,8 @@ struct ContentView: View {
         // anchors have no per-anchor gate of their own, so this is what holds
         // their arc-1 tips off the welcome cards. See `tourActive` / `tourTip`.
         .environment(\.tourActive, !showingWelcome && !showingWhatsNew)
+        .settingsSheet(settings)
+        .environment(settings)
         .environmentObject(store)
         .environmentObject(router)
         .tint(.blue)
@@ -218,7 +221,7 @@ struct ContentView: View {
             .environmentObject(store)
         }
         .sheet(isPresented: $showingImportTeamForm, onDismiss: handleNewTeamSheetDismissed) {
-            TeamFormView(mode: .add)
+            TeamFormView()
                 .environmentObject(store)
                 .environmentObject(purchaseManager)
         }
