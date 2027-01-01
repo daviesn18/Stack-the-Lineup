@@ -21,7 +21,9 @@ export type Screen = 'home' | 'game' | 'roster' | 'stats' | 'settings';
 /** Game prep: 1 Attendance, 2 Batting order, 3 Defense, 4 Review. */
 export type Step = 1 | 2 | 3 | 4;
 export type DefView = 'field' | 'grid' | 'pitching';
-export type SettingsSection = 'team' | 'fair' | 'pitch' | 'coaches';
+export type SettingsSection = 'team' | 'fair' | 'pitch' | 'coaches' | 'backup';
+/** A page in Settings: the account, adding a team, or one team's page. */
+export type SettingsPlace = { page: 'account' } | { page: 'add' } | { page: 'team'; teamId: string; section: SettingsSection };
 export type HistView = 'players' | 'games' | 'team';
 
 export interface PickerState { inning: number; pos: FieldPosition; x: number; y: number }
@@ -47,8 +49,10 @@ export interface Workbench extends TeamData {
   posOf(pid: string, inning: number): FieldPosition | undefined;
 
   screen: Screen; go(screen: Screen): void;
-  /** Team settings, opened at a section; plain go('settings') opens Team. */
-  settingsSection: SettingsSection; openSettings(section: SettingsSection): void;
+  /** Settings opens at a page; a bare section means the open team's. */
+  settingsPlace: SettingsPlace; openSettings(to: SettingsPlace | SettingsSection): void;
+  /** Back from Settings to the screen it was opened over, as it was. */
+  closeSettings(): void;
   step: Step; goStep(step: Step): void;
   defView: DefView; setDefView(v: DefView): void;
   histView: HistView; setHistView(v: HistView): void;
@@ -82,12 +86,12 @@ export interface Workbench extends TeamData {
   intro: 'welcome' | 'whatsNew' | null;
   setIntro(kind: 'welcome' | 'whatsNew' | null): void;
   setNewGameOpen(open: boolean | 'archive'): void;
-  /** Team settings reports unsaved changes here, so leaving the page can ask first. */
-  setSettingsDirty(dirty: boolean): void;
-  /** Runs `fn` now, or after the coach agrees to drop unsaved team settings. */
+  /** Settings reports what's half filled in and can't be saved yet, so leaving can ask first. */
+  setSettingsProblems(problems: string[]): void;
+  /** Runs `fn` now, or after the coach agrees to drop what Settings couldn't save. */
   leave(fn: () => void): void;
-  /** A leave waiting on "Discard unsaved changes?". */
-  pendingLeave: (() => void) | null;
+  /** What a waiting leave would drop, or null when none is waiting. */
+  pendingLeave: string[] | null;
   resolveLeave(discard: boolean): void;
 
   /** Assign with swap (see lineupOps.place); closes overlays. */
@@ -122,7 +126,8 @@ export function WorkbenchProvider({ children }: { children: ReactNode }) {
   const { team, players, lineup, gameLogs } = data!;
 
   const [screen, setScreen] = useState<Screen>('home');
-  const [settingsSection, setSettingsSection] = useState<SettingsSection>('team');
+  const [settingsPlace, setSettingsPlace] = useState<SettingsPlace>({ page: 'team', teamId: team.id, section: 'team' });
+  const [settingsOver, setSettingsOver] = useState<Screen>('home');
   const [step, setStep] = useState<Step>(1);
   const [defView, setDefView] = useState<DefView>('field');
   const [histView, setHistView] = useState<HistView>('team');
@@ -135,9 +140,8 @@ export function WorkbenchProvider({ children }: { children: ReactNode }) {
   const [playerModal, setPlayerModal] = useState<PlayerModal>(null);
   const [newGameOpen, setNewGameOpen] = useState<boolean | 'archive'>(false);
   const [intro, setIntro] = useState<'welcome' | 'whatsNew' | null>(null);
-  const [pendingLeave, setPendingLeave] = useState<(() => void) | null>(null);
   const [pendingOverride, setPendingOverride] = useState<{ message: string; run(): void } | null>(null);
-  const settingsDirty = useRef(false);
+  const { leave, setProblems, pendingLeave, resolveLeave } = useLeaveGuard();
   const [lastToast, setToast] = useState<ToastState | null>(null);
   // Undo would put back a lineup from before another device's change, so that change ends it.
   const toast = lastToast?.before && lastToast.revision !== lineupRevision ? { ...lastToast, before: null } : lastToast;
@@ -189,9 +193,17 @@ export function WorkbenchProvider({ children }: { children: ReactNode }) {
     setPendingOverride({ message: overrideMessage(found.over!, found.inning, found.pid, pos, derived.byId), run });
   };
 
-  const leave = (fn: () => void) => {
-    if (screen === 'settings' && settingsDirty.current) setPendingLeave(() => fn);
-    else fn();
+  const openSettings = (to: SettingsPlace | SettingsSection) => {
+    const next: SettingsPlace = typeof to === 'string' ? { page: 'team', teamId: team.id, section: to } : to;
+    const open = () => {
+      closeOverlays();
+      if (screen !== 'settings') setSettingsOver(screen);
+      setSettingsPlace(next);
+      setScreen('settings');
+    };
+    // Between one team's pages the edits stay, so there's nothing to ask about.
+    const same = next.page === 'team' && settingsPlace.page === 'team' && next.teamId === settingsPlace.teamId;
+    if (same) open(); else leave(open);
   };
 
   const fillOpen = (scope: FillScope, done?: string) => {
@@ -229,13 +241,13 @@ export function WorkbenchProvider({ children }: { children: ReactNode }) {
     holder: (i, pos) => derived.holders[i]?.get(pos),
     posOf: (pid, i) => lineup.innings[i]?.assignments[pid],
 
-    screen, go: (s) => leave(() => { closeOverlays(); setGameLogId(null); setSettingsSection('team'); setScreen(s); }),
-    settingsSection,
-    openSettings: (s) => {
-      const open = () => { closeOverlays(); setGameLogId(null); setSettingsSection(s); setScreen('settings'); };
-      // Between sections the draft stays, so there's nothing to save or discard first.
-      if (screen === 'settings') open(); else leave(open);
+    screen,
+    go: (s) => {
+      if (s === 'settings') openSettings('team');
+      else leave(() => { closeOverlays(); setGameLogId(null); setScreen(s); });
     },
+    settingsPlace, openSettings,
+    closeSettings: () => leave(() => { closeOverlays(); setScreen(settingsOver); }),
     step, goStep: (n) => leave(() => { closeOverlays(); setScreen('game'); setStep(n); }),
     defView, setDefView: (v) => { closeOverlays(); setDefView(v); },
     histView, setHistView, gameLogId, openGameLog: setGameLogId, inning, setInning,
@@ -271,13 +283,8 @@ export function WorkbenchProvider({ children }: { children: ReactNode }) {
     playerModal, setPlayerModal,
     newGameOpen, setNewGameOpen: (open) => { closeOverlays(); setNewGameOpen(open); },
     intro, setIntro: (kind) => { closeOverlays(); setIntro(kind); },
-    setSettingsDirty: (d) => { settingsDirty.current = d; },
-    leave, pendingLeave,
-    resolveLeave: (discard) => {
-      const fn = pendingLeave;
-      setPendingLeave(null);
-      if (discard && fn) { settingsDirty.current = false; fn(); }
-    },
+    setSettingsProblems: setProblems,
+    leave, pendingLeave, resolveLeave,
 
     place: (pid, i, pos, via) => guarded([{ pid, inning: i }], pos, () => {
       closeOverlays(); setDropKey(null); tally(`assign.${via}`); editLineup((l) => place(l, pid, i, pos));
@@ -345,6 +352,25 @@ export function WorkbenchProvider({ children }: { children: ReactNode }) {
     }),
   };
   return <Ctx.Provider value={wb}>{children}</Ctx.Provider>;
+}
+
+/** Settings saves as the coach goes; only something half filled in makes leaving it ask first. */
+export function useLeaveGuard() {
+  const problems = useRef<string[]>([]);
+  const [waiting, setWaiting] = useState<{ run(): void; problems: string[] } | null>(null);
+  const setProblems = useCallback((p: string[]) => { problems.current = p; }, []);
+  return {
+    setProblems,
+    leave: (run: () => void) => {
+      if (problems.current.length) setWaiting({ run, problems: problems.current });
+      else run();
+    },
+    pendingLeave: waiting?.problems ?? null,
+    resolveLeave: (discard: boolean) => {
+      setWaiting(null);
+      if (discard && waiting) { problems.current = []; waiting.run(); }
+    },
+  };
 }
 
 export function useWorkbench(): Workbench {

@@ -3,7 +3,7 @@ import { applyLittleLeaguePreset } from '@/core/pitching';
 import type { TeamInfo } from '@/data/teamStore';
 
 import {
-  missingAgesNote, changeCount, clampToGame, draftFromTeam, draftProblems, nextBracket, railStatus, rulesOn, teamFromDraft, tierCells,
+  missingAgesNote, changeCount, clampToGame, draftFromTeam, draftProblems, nextBracket, positionsCleared, railStatus, rulesOn, savable, teamFromDraft, teamWithChanges, tierCells, unfinished,
   type BracketRow,
 } from '../teamSettings';
 
@@ -138,5 +138,59 @@ describe('missingAgesNote', () => {
     expect(missingAgesNote([player(), player()])).toMatch(/^No players have a league age/);
     expect(missingAgesNote([player(10), player()])).toMatch(/^1 player has no league age/);
     expect(missingAgesNote([player(10), player(), player()])).toMatch(/^2 players have no league age/);
+  });
+});
+
+describe('saving as the coach goes', () => {
+  const saved = draftFromTeam(team());
+
+  it('saves everything else while the name is blank', () => {
+    const d = { ...saved, name: '  ', color: 'FF0000' };
+    expect(savable(saved, d)).toEqual({ ...saved, color: 'FF0000' });
+  });
+
+  it('keeps the saved weekly cap and age bracket until the new ones are filled in', () => {
+    const first = saved.brackets[0];
+    const d = { ...saved, cap: true, capN: 0, brackets: [{ ...first, max: 0 }, ...saved.brackets.slice(1)] };
+    const ready = savable(saved, d);
+    expect(ready.brackets).toEqual(saved.brackets);
+    expect(ready.capN).toBe(saved.capN);
+    expect(ready.cap).toBe(true);
+  });
+
+  it('holds back a new age bracket until it is filled in', () => {
+    const row: BracketRow = { ...saved.brackets[0], bracket: saved.brackets[0].bracket, max: 0 };
+    const fewer = { ...saved, brackets: saved.brackets.slice(1) };
+    expect(savable(fewer, { ...fewer, brackets: [row, ...fewer.brackets] }).brackets).toEqual(fewer.brackets);
+  });
+
+  it('removes a bracket the coach removed', () => {
+    expect(savable(saved, { ...saved, brackets: saved.brackets.slice(1) }).brackets).toEqual(saved.brackets.slice(1));
+  });
+
+  it('keeps only half-typed and half-filled edits on screen after a save', () => {
+    expect(unfinished({ name: 'Red ', color: 'FF0000', coach: 'Ana' })).toEqual({ name: 'Red ' });
+    expect(unfinished({ name: '' })).toEqual({ name: '' });
+    expect(unfinished({ name: 'Red Sox', brackets: saved.brackets })).toEqual({});
+    const half = [{ ...saved.brackets[0], max: 0 }];
+    expect(unfinished({ brackets: half })).toEqual({ brackets: half });
+  });
+
+  it('leaves the rules exactly as stored when only the name changed', () => {
+    const t = { ...team(), pitchingConfig: defaultPitchingConfig() };
+    const d = draftFromTeam(t);
+    const renamed = teamWithChanges(t, d, { ...d, name: 'Red Sox' });
+    expect(renamed.name).toBe('Red Sox');
+    expect(renamed.pitchingConfig).toBe(t.pitchingConfig);
+    expect(renamed.fairPlayConfig).toBe(t.fairPlayConfig);
+    expect(teamWithChanges(t, d, { ...d, pc: !d.pc }).pitchingConfig.rulesEnabled).toBe(!t.pitchingConfig.rulesEnabled);
+  });
+
+  it('finds the positions a change would clear, and only ones someone plays', () => {
+    const fair = defaultFairPlayConfig();
+    const innings = [{ assignments: { a: 'P' as const, b: 'LF' as const } }];
+    expect(positionsCleared(innings, fair, { ...fair, noPitcher: true })).toEqual(['P']);
+    expect(positionsCleared(innings, fair, { ...fair, noCatcher: true })).toEqual([]);
+    expect(positionsCleared(innings, fair, fair)).toEqual([]);
   });
 });

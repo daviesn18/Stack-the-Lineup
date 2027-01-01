@@ -1,41 +1,40 @@
-// Merge 4: the Coaches section of Team settings, the web's version of iOS
+// Merge 4: a team's Coaches page in Settings, the web's version of iOS
 // AccountSharingView.
 //
 // The head coach makes one invite link, picks what every coach can do (one
 // role for all, as on iPhone), sees who joined, removes a coach, or stops
-// sharing. A coach who joined sees who shared it and what they can do, and can
-// leave. The server decides all of it (20261124000000_shared_teams); after
+// sharing. A coach who joined sees who else is on it and what they can do
+// (leaving is under Backup and leave). The server decides all of it (20261124000000_shared_teams); after
 // each change the team reloads so the list is the server's.
 
-import { useRouter } from 'expo-router';
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 
 import { signal } from '@/data/analytics';
 import {
-  coachDisplayName, createInvite, inviteUrl, isOwner, isShared, leaveTeam, liveLink, ownerDisplayName, removeCoach,
+  coachDisplayName, createInvite, inviteUrl, isOwner, isShared, liveLink, ownerDisplayName, removeCoach,
   ROLE_TEXT, setInviteRole, stopSharing, SharingError, type LiveLink, type TeamAccess, type TeamCoach,
 } from '@/data/sharing';
 import { useTeam } from '@/data/teamStore';
 
-import { Group, HAIR, HeaderButton, Heading, Row, Seg } from './controls';
+import { Group, HAIR, HeaderButton, Row, Seg } from './controls';
 import { Icon } from './Icon';
 import { LockBadge, useGate } from './pro';
+import { useSettings } from './settingsFrame';
 import { SUB } from './Shell';
-import { useWorkbench } from './state';
 import { C } from './theme';
 
 export function CoachesSection() {
-  const w = useWorkbench();
-  return isOwner(w.access) ? <HeadCoach access={w.access} /> : <JoinedCoach access={w.access} />;
+  const { access } = useTeam().data!;
+  return isOwner(access) ? <HeadCoach access={access} /> : <JoinedCoach access={access} />;
 }
 
 // MARK: - Head coach
 
 function HeadCoach({ access }: { access: TeamAccess }) {
-  const w = useWorkbench();
-  const { reload } = useTeam();
+  const { toast } = useSettings();
+  const { data, reload } = useTeam();
   const gate = useGate('shared_teams');
-  const teamId = w.team.id;
+  const teamId = data!.team.id;
   const [link, setLink] = useState<LiveLink | null | undefined>(undefined);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -76,7 +75,7 @@ function HeadCoach({ access }: { access: TeamAccess }) {
   const copy = async (url: string) => {
     try {
       await navigator.clipboard.writeText(url);
-      w.showToast('Invite link copied');
+      toast('Invite link copied');
       signal('sharing.account.linkCopied');
     } catch {
       setError("Couldn't copy the link. Select it and copy it instead.");
@@ -85,8 +84,6 @@ function HeadCoach({ access }: { access: TeamAccess }) {
 
   return (
     <>
-      <Heading title="Coaches" sub="Invite your assistant coaches to build lineups with you." />
-
       <Group label="Invite link">
         {link === undefined ? (
           <Row label="Checking…">{null}</Row>
@@ -163,49 +160,16 @@ function HeadCoach({ access }: { access: TeamAccess }) {
 // MARK: - A coach who joined
 
 function JoinedCoach({ access }: { access: TeamAccess }) {
-  const router = useRouter();
-  const w = useWorkbench();
-  const [confirm, setConfirm] = useState(false);
-  const [busy, setBusy] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
   const role = access.role === 'viewer' ? 'viewer' : 'editor';
-  const owner = ownerDisplayName(access);
-
-  const leave = async () => {
-    setBusy('Leaving…'); setError(null);
-    try {
-      await leaveTeam(w.team.id);
-      signal('sharing.account.left');
-      router.replace('/');
-    } catch (e) {
-      setError((e as Error).message);
-      setBusy(null);
-    }
-  };
-
   return (
     <>
-      <Heading title="Coaches" sub={`${owner} shared this team with you.`} />
       <Group label="Your access">
         <Row label={ROLE_TEXT[role].title} help={ROLE_TEXT[role].participant}>{null}</Row>
       </Group>
       <Group label="Coaches">
-        <CoachRow name={owner} detail="Head coach" />
+        <CoachRow name={ownerDisplayName(access)} detail="Head coach" />
         {access.coaches.map((c: TeamCoach) => <CoachRow key={c.userId} name={coachDisplayName(c)} detail={ROLE_TEXT[c.role].title} />)}
       </Group>
-      <Group label="Leave team">
-        <Row label="Leave this team" help={`You lose access on every device. ${owner} can invite you again.`}>
-          {confirm ? (
-            <span style={{ display: 'flex', gap: 8 }}>
-              <HeaderButton onClick={() => setConfirm(false)}>Cancel</HeaderButton>
-              <HeaderButton kind="danger" disabled={!!busy} onClick={() => void leave()}>Leave team</HeaderButton>
-            </span>
-          ) : (
-            <HeaderButton onClick={() => setConfirm(true)}>Leave team…</HeaderButton>
-          )}
-        </Row>
-      </Group>
-      <Status busy={busy} error={error} />
     </>
   );
 }

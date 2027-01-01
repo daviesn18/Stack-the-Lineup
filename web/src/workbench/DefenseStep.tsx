@@ -455,7 +455,7 @@ function Pitching() {
       <p style={{ fontSize: 13, color: SUB, marginTop: 10 }}>
         {rules
           ? 'Rest is informed by your pitch count rules and archived games.'
-          : 'Pitch count rules are turned off for this team. Turn them on in Team settings.'}
+          : 'Pitch count rules are turned off for this team. Turn them on in Settings, under Pitch counts.'}
       </p>
     </div>
   );

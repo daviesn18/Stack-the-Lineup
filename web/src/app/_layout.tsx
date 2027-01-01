@@ -32,7 +32,7 @@ function Routes() {
   // See data/landing: being inside the app ends the landing; signing out resets it.
   useEffect(() => {
     if (session === null) resetLanding();
-    else if (session && (pathname.startsWith('/team/') || pathname === '/import')) markLanded();
+    else if (session && (pathname.startsWith('/team/') || pathname === '/import' || pathname === '/settings')) markLanded();
   }, [session, pathname]);
   if (session === undefined) return <Loading />;
   const signedIn = !!session && !mustSetPassword;
@@ -41,6 +41,7 @@ function Routes() {
       <Stack.Protected guard={signedIn}>
         <Stack.Screen name="index" />
         <Stack.Screen name="import" />
+        <Stack.Screen name="settings" />
         <Stack.Screen name="team/[id]" />
       </Stack.Protected>
       <Stack.Protected guard={!!session && mustSetPassword}>

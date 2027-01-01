@@ -6,16 +6,17 @@ import { useLocalSearchParams } from 'expo-router';
 import { useMemo } from 'react';
 
 import { TeamProvider } from '@/data/teamStore';
-import { demoTeam, newDemoTeam } from '@/dev/demoTeam';
+import { demoTeam, newDemoTeam, otherDemoTeams } from '@/dev/demoTeam';
 import { Workbench } from '@/workbench/Workbench';
 
 export default function DevGrid() {
   const isNew = useLocalSearchParams<{ new?: string }>().new === '1';
   const demo = useMemo(() => (isNew ? newDemoTeam() : demoTeam()), [isNew]);
+  const others = useMemo(() => otherDemoTeams(), []);
   if (!__DEV__) return null;
   return (
     <TeamProvider teamId="DEMO" demo={demo}>
-      <Workbench demo />
+      <Workbench demo demoTeams={others} />
     </TeamProvider>
   );
 }

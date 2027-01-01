@@ -2,7 +2,7 @@
 // web). A coach sees the welcome once in this browser, and What's New once per
 // WHATS_NEW.version after that. The welcome stands in for both on a first
 // visit, so a new coach isn't shown two dialogs. Either can be reopened from
-// the ⌘K palette.
+// the ⌘K palette, and the welcome from Settings.
 //
 // Seen-state lives in localStorage: it's a per-browser convenience, and if
 // storage is blocked the dialog simply shows again next time.
@@ -44,7 +44,7 @@ export const WHATS_NEW = {
     },
     {
       icon: 'square.and.arrow.down', color: C.green, title: 'Export your team',
-      body: 'Team settings › Export downloads a .stlteam file to import in Stack the Lineup on iPhone, or back here.',
+      body: 'Settings › Backup and delete saves a .stlteam file to import in Stack the Lineup on iPhone, or back here.',
     },
     {
       icon: 'doc.text', color: C.teal, title: 'Game Recap',

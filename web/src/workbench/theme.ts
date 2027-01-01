@@ -107,4 +107,15 @@ export const CSS = `
 .stl .pop { animation: stl-pop-in .12s ease-out; }
 @keyframes stl-slide-in { from { transform: translateX(24px); opacity: 0; } to { transform: none; opacity: 1; } }
 .stl .slide-in { animation: stl-slide-in .18s ease-out; }
+/* Settings in a narrow window: the list sits above the page, and they scroll as one. */
+@media (max-width: 760px) {
+  .stl .set-root { flex-direction: column; overflow-y: auto; }
+  .stl .set-list { width: 100% !important; overflow: visible !important; border-right: none !important; }
+  .stl .set-main { flex: none !important; width: 100%; }
+  .stl .set-page { flex: none !important; }
+  .stl .set-page > header { height: auto !important; min-height: 60px; padding: 10px 16px !important; flex-wrap: wrap; }
+  .stl .set-scroll { flex: none !important; overflow: visible !important; padding: 20px 16px 48px !important; }
+  .stl .set-page .s-row { display: flex !important; flex-wrap: wrap; gap: 10px 16px; justify-content: space-between; }
+  .stl .set-page .s-row > :first-child { flex: 1 1 200px; }
+}
 `;

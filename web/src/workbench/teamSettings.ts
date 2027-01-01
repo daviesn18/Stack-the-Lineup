@@ -1,8 +1,9 @@
-// The Team settings page edits a draft of the team row. This is the pure part:
-// team row → draft, draft → team row, the unsaved-change count, the rail's
-// status lines and the age-bracket table's ranges and warnings.
+// A team's pages in Settings edit a draft of the team row, saved as the coach
+// goes. This is the pure part: team row → draft, draft → team row, what can be
+// saved yet, and the age-bracket table's ranges and warnings.
 
-import { defaultFairPlayConfig, type FairPlayConfig, type PitchingAgeBracket, type PitchingLimits, type Player, type RollingWindowType } from '@/core/model';
+import { activeFieldPositions } from '@/core/fairPlay';
+import { defaultFairPlayConfig, type FairPlayConfig, type FieldPosition, type PitchingAgeBracket, type PitchingLimits, type Player, type RollingWindowType } from '@/core/model';
 import { bracketFor, LITTLE_LEAGUE_PRESET } from '@/core/pitching';
 import type { TeamInfo } from '@/data/teamStore';
 
@@ -189,18 +190,68 @@ export function tierCells(r: BracketRow): TierCell[] {
   });
 }
 
-/** Why Save is off, or [] when the draft can be saved. */
+function bracketProblem(r: BracketRow): string | null {
+  const label = `Ages ${r.bracket}`;
+  if (!r.max) return `${label} needs a daily max.`;
+  if (r.t[0] === '' || r.t[1] === '') return `${label} needs where 1 and 2 rest days start.`;
+  return tierCells(r).some((c) => c.kind === 'check') ? `Check the order of ${label}'s rest days.` : null;
+}
+
+/** What's half filled in, or [] when the whole draft can be saved. */
 export function draftProblems(d: SettingsDraft): string[] {
   const out: string[] = [];
   if (!d.name.trim()) out.push('Add a team name.');
   if (d.pc && d.cap && !d.capN) out.push('Set the max pitches per week.');
-  for (const r of d.brackets) {
-    const label = `Ages ${r.bracket}`;
-    if (!r.max) out.push(`${label} needs a daily max.`);
-    else if (r.t[0] === '' || r.t[1] === '') out.push(`${label} needs where 1 and 2 rest days start.`);
-    else if (tierCells(r).some((c) => c.kind === 'check')) out.push(`Check the order of ${label}'s rest days.`);
-  }
+  for (const r of d.brackets) { const p = bracketProblem(r); if (p) out.push(p); }
   return out;
+}
+
+/**
+ * The draft with anything half filled in put back to what's saved, so a blank
+ * name or an unfinished age bracket never holds up the rest.
+ */
+export function savable(saved: SettingsDraft, d: SettingsDraft): SettingsDraft {
+  return {
+    ...d,
+    name: d.name.trim() ? d.name : saved.name,
+    capN: d.capN || saved.capN,
+    brackets: d.brackets.flatMap((r) => (bracketProblem(r) ? saved.brackets.filter((s) => s.bracket === r.bracket) : [r])),
+  };
+}
+
+/**
+ * The team row with the coach's changes and nothing else. Writing the draft out
+ * also fills in rules an older row leaves blank; on its own that isn't a change,
+ * and saving it would put back rules another device just changed.
+ */
+export function teamWithChanges(team: TeamInfo, saved: SettingsDraft, d: SettingsDraft): TeamInfo {
+  const before = teamFromDraft(team, saved), next = teamFromDraft(team, d);
+  const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+  return {
+    ...next,
+    ...(same(before.fairPlayConfig, next.fairPlayConfig) ? { fairPlayConfig: team.fairPlayConfig } : {}),
+    ...(same(before.pitchingConfig, next.pitchingConfig) ? { pitchingConfig: team.pitchingConfig } : {}),
+  };
+}
+
+/**
+ * The edits to keep on screen after a save: what couldn't be saved yet, and
+ * text still being typed ("Red " on the way to "Red Sox").
+ */
+export function unfinished(e: Partial<SettingsDraft>): Partial<SettingsDraft> {
+  const out: Partial<SettingsDraft> = {};
+  if (e.name !== undefined && (!e.name || e.name !== e.name.trim())) out.name = e.name;
+  if (e.coach !== undefined && e.coach !== e.coach.trim()) out.coach = e.coach;
+  if (e.capN !== undefined && !e.capN) out.capN = e.capN;
+  if (e.brackets?.some(bracketProblem)) out.brackets = e.brackets;
+  return out;
+}
+
+/** Players and positions a change would take off the lineup being built: asked about first. */
+export function positionsCleared(innings: { assignments: Record<string, FieldPosition> }[], before: FairPlayConfig, after: FairPlayConfig): FieldPosition[] {
+  const kept = new Set(activeFieldPositions(after));
+  const gone = activeFieldPositions(before).filter((p) => !kept.has(p));
+  return gone.filter((p) => innings.some((inn) => Object.values(inn.assignments).includes(p)));
 }
 
 /**
